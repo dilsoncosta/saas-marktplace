@@ -1,0 +1,37 @@
+# Dependencies
+node_modules/
+
+# Database files
+database/*.db
+database/*.db-wal
+database/*.db-shm
+
+# Logs
+logs/
+*.log
+
+# Environment
+.env
+.env.local
+
+# PHP cache
+.php-cs-fixer.cache
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Backup
+*.backup
+*.bak
+*.tar.gz
+
+# Wrangler (não necessário para PHP puro)
+.wrangler/
+dist/

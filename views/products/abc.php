@@ -1,0 +1,115 @@
+<?php $pageTitle = 'Curva ABC'; ?>
+
+<div class="page-header">
+  <h1>📊 Curva ABC</h1>
+  <p>Classificação automática dos seus produtos por participação na receita</p>
+</div>
+
+<!-- PERÍODO -->
+<div class="filters-bar">
+  <span style="font-size:0.8rem;font-weight:600;color:var(--gray-500)">Período:</span>
+  <a href="?period=30"  class="filter-btn <?= $period === '30'  ? 'active':'' ?>">30 dias</a>
+  <a href="?period=60"  class="filter-btn <?= $period === '60'  ? 'active':'' ?>">60 dias</a>
+  <a href="?period=90"  class="filter-btn <?= $period === '90'  ? 'active':'' ?>">90 dias</a>
+  <a href="?period=180" class="filter-btn <?= $period === '180' ? 'active':'' ?>">180 dias</a>
+</div>
+
+<!-- STATS ABC -->
+<div class="grid-3 mb-16">
+  <?php
+    $classes = [
+      'A' => ['🥇 Classe A', 'Vitais — Top 50% da receita', 'warning', 'Produtos que sustentam o negócio'],
+      'B' => ['🥈 Classe B', 'Importantes — 50–80% da receita', 'info', 'Produtos de suporte ao negócio'],
+      'C' => ['🥉 Classe C', 'Marginais — últimos 20%', 'gray', 'Produtos de menor impacto'],
+    ];
+    $totalRev = array_sum(array_column($products, 'total_revenue'));
+  ?>
+  <?php foreach ($classes as $cls => [$title, $sub, $style, $tip]): ?>
+  <div class="metric-card <?= $style ?> fade-in">
+    <div class="metric-label"><?= $title ?></div>
+    <div style="display:flex;align-items:baseline;gap:8px;margin-bottom:6px">
+      <span class="metric-value" style="font-size:1.4rem"><?= $stats[$cls]['count'] ?></span>
+      <span style="font-size:0.8rem;color:var(--gray-500)">produtos</span>
+    </div>
+    <div style="font-size:0.875rem;font-weight:700;color:var(--gray-800);margin-bottom:4px">
+      <?= formatMoney($stats[$cls]['revenue']) ?>
+    </div>
+    <div style="font-size:0.72rem;color:var(--gray-500)"><?= $sub ?></div>
+    <div style="font-size:0.7rem;color:var(--gray-400);margin-top:4px" data-tooltip="<?= $tip ?>">ℹ️ <?= $tip ?></div>
+  </div>
+  <?php endforeach; ?>
+</div>
+
+<!-- TABELA ABC -->
+<div class="card">
+  <div class="card-title">Classificação completa</div>
+  <?php if (empty($products)): ?>
+    <div class="empty-state"><p>Sem dados no período selecionado</p></div>
+  <?php else: ?>
+    <div class="table-container">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th style="width:36px">ABC</th>
+            <th>Produto</th>
+            <th class="text-right">Receita</th>
+            <th class="text-right">% Individual</th>
+            <th class="text-right">% Acumulado</th>
+            <th class="text-right">Qtd</th>
+            <th class="text-right">Margem</th>
+            <th class="text-right">Estoque</th>
+          </tr>
+        </thead>
+        <tbody>
+          <?php $prevClass = null; ?>
+          <?php foreach ($products as $p): ?>
+          <?php if ($p['abc_class'] !== $prevClass): ?>
+            <tr>
+              <td colspan="8" style="background:var(--gray-50);padding:6px 14px">
+                <span style="font-size:0.72rem;font-weight:700;text-transform:uppercase;color:var(--gray-500)">
+                  <?php
+                    echo match($p['abc_class']) {
+                      'A' => '🥇 CLASSE A — Produtos Vitais (top 50% da receita)',
+                      'B' => '🥈 CLASSE B — Produtos Importantes (50–80%)',
+                      'C' => '🥉 CLASSE C — Produtos Marginais (80–100%)',
+                    };
+                  ?>
+                </span>
+              </td>
+            </tr>
+            <?php $prevClass = $p['abc_class']; ?>
+          <?php endif; ?>
+          <tr>
+            <td><?= abcClass($p['abc_class']) ?></td>
+            <td>
+              <div style="font-weight:600"><?= htmlspecialchars($p['name']) ?></div>
+              <div style="font-size:0.72rem;color:var(--gray-400)"><?= htmlspecialchars($p['sku']) ?></div>
+            </td>
+            <td class="text-right fw-700"><?= formatMoney((float)$p['total_revenue']) ?></td>
+            <td class="text-right">
+              <div style="display:flex;align-items:center;justify-content:flex-end;gap:8px;">
+                <span style="font-size:0.8rem;color:var(--gray-700);font-weight:600"><?= $p['revenue_pct'] ?>%</span>
+                <div class="progress-bar" style="width:60px;margin-top:0;height:4px">
+                  <div class="progress-bar-fill" style="width:<?= min(100, $p['revenue_pct'] * 3) ?>%;height:4px"></div>
+                </div>
+              </div>
+            </td>
+            <td class="text-right">
+              <span style="font-size:0.8rem;
+                color: <?= $p['cumulative_pct'] <= 50 ? 'var(--warning)' : ($p['cumulative_pct'] <= 80 ? 'var(--primary)' : 'var(--gray-500)') ?>;
+                font-weight: 600">
+                <?= $p['cumulative_pct'] ?>%
+              </span>
+            </td>
+            <td class="text-right"><?= formatNumber((float)$p['total_qty']) ?></td>
+            <td class="text-right <?= $p['margin_pct'] < 0 ? 'text-danger' : ($p['margin_pct'] < 20 ? 'text-warning' : 'text-success') ?> fw-600">
+              <?= number_format((float)$p['margin_pct'], 1, ',', '.') ?>%
+            </td>
+            <td class="text-right"><?= formatNumber($p['stock_quantity']) ?></td>
+          </tr>
+          <?php endforeach; ?>
+        </tbody>
+      </table>
+    </div>
+  <?php endif; ?>
+</div>
