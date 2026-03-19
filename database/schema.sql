@@ -162,3 +162,50 @@ CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items(order_id);
 CREATE INDEX IF NOT EXISTS idx_order_items_product ON order_items(product_id);
 CREATE INDEX IF NOT EXISTS idx_stock_movements_tenant ON stock_movements(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_stock_movements_product ON stock_movements(product_id);
+
+-- ============================================
+-- TABELA: bling_integrations
+-- ============================================
+CREATE TABLE IF NOT EXISTS bling_integrations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL UNIQUE,
+    client_id TEXT NOT NULL,
+    client_secret TEXT NOT NULL,
+    access_token TEXT,
+    refresh_token TEXT,
+    token_expires_at DATETIME,
+    status TEXT NOT NULL DEFAULT 'pending'
+        CHECK(status IN ('pending','active','error','disconnected')),
+    last_sync_at DATETIME,
+    last_sync_orders DATETIME,
+    last_sync_products DATETIME,
+    sync_orders_total INTEGER NOT NULL DEFAULT 0,
+    sync_products_total INTEGER NOT NULL DEFAULT 0,
+    error_message TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (tenant_id) REFERENCES companies(id) ON DELETE CASCADE
+);
+
+-- ============================================
+-- TABELA: bling_sync_logs
+-- ============================================
+CREATE TABLE IF NOT EXISTS bling_sync_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL,
+    type TEXT NOT NULL CHECK(type IN ('orders','products','full')),
+    status TEXT NOT NULL DEFAULT 'running'
+        CHECK(status IN ('running','success','error')),
+    records_processed INTEGER NOT NULL DEFAULT 0,
+    records_created INTEGER NOT NULL DEFAULT 0,
+    records_updated INTEGER NOT NULL DEFAULT 0,
+    records_skipped INTEGER NOT NULL DEFAULT 0,
+    error_message TEXT,
+    started_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    finished_at DATETIME,
+    FOREIGN KEY (tenant_id) REFERENCES companies(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_bling_integrations_tenant ON bling_integrations(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_bling_sync_logs_tenant ON bling_sync_logs(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_bling_sync_logs_status ON bling_sync_logs(tenant_id, status);

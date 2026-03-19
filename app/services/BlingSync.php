@@ -1,0 +1,393 @@
+<?php
+// ============================================
+// Service: BlingSync
+// Sincroniza pedidos e produtos do Bling
+// com o banco local multitenant
+// ============================================
+
+class BlingSync {
+
+    private BlingService $bling;
+    private PDO $db;
+    private int $tenantId;
+
+    // Mapeamento de situações do Bling para status local
+    const SITUACAO_MAP = [
+        0  => 'pending',     // Em aberto
+        1  => 'pending',     // Em andamento
+        3  => 'cancelled',   // Cancelado
+        4  => 'completed',   // Aprovado
+        6  => 'processing',  // Em digitação
+        7  => 'completed',   // Concluído
+        9  => 'processing',  // Aguardando pagamento
+        10 => 'processing',  // Verificando pagamento
+        11 => 'processing',  // Preparando entrega
+        12 => 'processing',  // Em transporte
+        13 => 'completed',   // Entregue
+        14 => 'cancelled',   // Não entregue
+        15 => 'returned',    // Devolvido
+        23 => 'pending',     // Aguardando retirada
+        24 => 'pending',     // Em separação
+        25 => 'pending',     // Em embalagem
+    ];
+
+    // Mapeamento de canais de venda para marketplace
+    const CANAL_MAP = [
+        'Mercado Livre'       => 'mercadolivre',
+        'Shopee'              => 'shopee',
+        'Amazon'              => 'amazon',
+        'Magazine Luiza'      => 'magalu',
+        'Americanas'          => 'americanas',
+        'Magalu'              => 'magalu',
+        'B2W'                 => 'americanas',
+        'Via Varejo'          => 'outro',
+        'Loja do Mecânico'    => 'outro',
+    ];
+
+    public function __construct(int $tenantId) {
+        $this->tenantId = $tenantId;
+        $this->db       = Database::getInstance();
+        $this->bling    = new BlingService($tenantId);
+    }
+
+    // ==========================================
+    // SYNC COMPLETO
+    // ==========================================
+
+    public function syncAll(string $dataInicio = ''): array {
+        $results = [];
+        $results['products'] = $this->syncProducts();
+        $results['orders']   = $this->syncOrders($dataInicio);
+        return $results;
+    }
+
+    // ==========================================
+    // SYNC DE PRODUTOS
+    // ==========================================
+
+    public function syncProducts(): array {
+        $logId = $this->bling->startSyncLog('products');
+        $stats = ['processed' => 0, 'created' => 0, 'updated' => 0, 'skipped' => 0];
+
+        try {
+            $blingProducts = $this->bling->getAllProdutos();
+            $stats['processed'] = count($blingProducts);
+
+            foreach ($blingProducts as $bp) {
+                try {
+                    $result = $this->upsertProduct($bp);
+                    $stats[$result]++;
+                } catch (Exception $e) {
+                    $stats['skipped']++;
+                    error_log("BlingSync::syncProducts product {$bp['id']}: " . $e->getMessage());
+                }
+            }
+
+            $this->bling->updateSyncStats('products', $stats['processed']);
+            $this->bling->finishSyncLog($logId, 'success', $stats);
+
+        } catch (Exception $e) {
+            $this->bling->setError($e->getMessage());
+            $this->bling->finishSyncLog($logId, 'error', $stats, $e->getMessage());
+            throw $e;
+        }
+
+        return $stats;
+    }
+
+    /**
+     * Insere ou atualiza produto no banco local
+     */
+    private function upsertProduct(array $bp): string {
+        $sku       = $bp['codigo']      ?? ('BLING-' . $bp['id']);
+        $name      = $bp['nome']        ?? 'Sem nome';
+        $cost      = (float)($bp['preco'] ?? 0); // Bling chama de preco o valor de venda
+        $salePrice = (float)($bp['preco'] ?? 0);
+
+        // Tentar pegar custo real de campos opcionais
+        if (!empty($bp['custoMedio']))         $cost = (float)$bp['custoMedio'];
+        elseif (!empty($bp['precoCusto']))     $cost = (float)$bp['precoCusto'];
+
+        $stock    = 0;
+        if (!empty($bp['estoque']['saldoVirtualTotal'])) {
+            $stock = (int)$bp['estoque']['saldoVirtualTotal'];
+        } elseif (!empty($bp['estoque']['saldo'])) {
+            $stock = (int)$bp['estoque']['saldo'];
+        }
+
+        $category = $bp['categoria']['descricao'] ?? '';
+        $status   = isset($bp['situacao']) && $bp['situacao'] === 'I' ? 'inactive' : 'active';
+
+        // Verificar se já existe pelo SKU
+        $existing = $this->db->prepare(
+            "SELECT id FROM products WHERE tenant_id = :tid AND sku = :sku LIMIT 1"
+        );
+        $existing->execute([':tid' => $this->tenantId, ':sku' => $sku]);
+        $row = $existing->fetch();
+
+        if ($row) {
+            // Atualizar
+            $this->db->prepare("
+                UPDATE products
+                SET name           = :name,
+                    cost_price     = :cost,
+                    sale_price     = :sale_price,
+                    stock_quantity = :stock,
+                    category       = :category,
+                    status         = :status,
+                    updated_at     = CURRENT_TIMESTAMP
+                WHERE id = :id AND tenant_id = :tid
+            ")->execute([
+                ':name'       => $name,
+                ':cost'       => $cost,
+                ':sale_price' => $salePrice,
+                ':stock'      => $stock,
+                ':category'   => $category,
+                ':status'     => $status,
+                ':id'         => $row['id'],
+                ':tid'        => $this->tenantId,
+            ]);
+            return 'updated';
+        } else {
+            // Inserir novo
+            $this->db->prepare("
+                INSERT INTO products (tenant_id, sku, name, cost_price, sale_price, stock_quantity, category, status)
+                VALUES (:tid, :sku, :name, :cost, :sale_price, :stock, :category, :status)
+            ")->execute([
+                ':tid'        => $this->tenantId,
+                ':sku'        => $sku,
+                ':name'       => $name,
+                ':cost'       => $cost,
+                ':sale_price' => $salePrice,
+                ':stock'      => $stock,
+                ':category'   => $category,
+                ':status'     => $status,
+            ]);
+            return 'created';
+        }
+    }
+
+    // ==========================================
+    // SYNC DE PEDIDOS
+    // ==========================================
+
+    public function syncOrders(string $dataInicio = ''): array {
+        $logId = $this->bling->startSyncLog('orders');
+        $stats = ['processed' => 0, 'created' => 0, 'updated' => 0, 'skipped' => 0];
+
+        // Se não informou data, pega últimos 30 dias
+        if (!$dataInicio) {
+            $dataInicio = date('Y-m-d', strtotime('-30 days'));
+        }
+        $dataFim = date('Y-m-d');
+
+        try {
+            $blingOrders = $this->bling->getAllPedidos($dataInicio, $dataFim);
+            $stats['processed'] = count($blingOrders);
+
+            foreach ($blingOrders as $bo) {
+                try {
+                    $result = $this->upsertOrder($bo);
+                    $stats[$result]++;
+                } catch (Exception $e) {
+                    $stats['skipped']++;
+                    error_log("BlingSync::syncOrders order {$bo['id']}: " . $e->getMessage());
+                }
+            }
+
+            $this->bling->updateSyncStats('orders', $stats['processed']);
+            $this->bling->finishSyncLog($logId, 'success', $stats);
+
+        } catch (Exception $e) {
+            $this->bling->setError($e->getMessage());
+            $this->bling->finishSyncLog($logId, 'error', $stats, $e->getMessage());
+            throw $e;
+        }
+
+        return $stats;
+    }
+
+    /**
+     * Insere ou atualiza pedido no banco local
+     */
+    private function upsertOrder(array $bo): string {
+        $orderNumber = $bo['numero']    ?? ('BLING-' . $bo['id']);
+        $orderDate   = !empty($bo['data']) ? $bo['data'] : date('Y-m-d');
+        // Bling retorna data como "YYYY-MM-DD" ou "DD/MM/YYYY"
+        if (str_contains($orderDate, '/')) {
+            [$d, $m, $y] = explode('/', $orderDate);
+            $orderDate   = "$y-$m-$d";
+        }
+
+        $total       = (float)($bo['total']            ?? 0);
+        $frete       = (float)($bo['totalFrete']       ?? 0);
+        $desconto    = (float)($bo['totalDescontos']   ?? 0);
+        $situacao    = (int)($bo['situacao']['id']      ?? 4);
+        $status      = self::SITUACAO_MAP[$situacao]   ?? 'completed';
+
+        // Identificar marketplace pelo canal de venda
+        $marketplace = 'manual';
+        $canal       = $bo['canalVenda']['descricao']  ?? '';
+        if (!empty($canal)) {
+            foreach (self::CANAL_MAP as $key => $value) {
+                if (stripos($canal, $key) !== false) {
+                    $marketplace = $value;
+                    break;
+                }
+            }
+        }
+
+        // Taxa do marketplace (Bling guarda em taxaComissao ou não guarda)
+        $fee = (float)($bo['taxaComissao'] ?? 0);
+        if ($fee === 0.0 && $total > 0) {
+            // Usar taxa padrão por marketplace se não veio do Bling
+            $defaultFees = [
+                'mercadolivre' => 0.15,
+                'shopee'       => 0.13,
+                'amazon'       => 0.17,
+                'magalu'       => 0.14,
+                'americanas'   => 0.16,
+                'manual'       => 0.0,
+            ];
+            $fee = $total * ($defaultFees[$marketplace] ?? 0.05);
+        }
+
+        $customerName = trim(($bo['contato']['nome'] ?? ''));
+
+        // Verificar se pedido já existe
+        $existing = $this->db->prepare(
+            "SELECT id FROM orders WHERE tenant_id = :tid AND order_number = :num LIMIT 1"
+        );
+        $existing->execute([':tid' => $this->tenantId, ':num' => $orderNumber]);
+        $row = $existing->fetch();
+
+        if ($row) {
+            // Atualizar status
+            $this->db->prepare("
+                UPDATE orders
+                SET status          = :status,
+                    total_amount    = :total,
+                    fee_amount      = :fee,
+                    shipping_amount = :frete,
+                    discount_amount = :desconto,
+                    marketplace     = :marketplace,
+                    customer_name   = :customer
+                WHERE id = :id AND tenant_id = :tid
+            ")->execute([
+                ':status'      => $status,
+                ':total'       => $total,
+                ':fee'         => $fee,
+                ':frete'       => $frete,
+                ':desconto'    => $desconto,
+                ':marketplace' => $marketplace,
+                ':customer'    => $customerName,
+                ':id'          => $row['id'],
+                ':tid'         => $this->tenantId,
+            ]);
+
+            $orderId = $row['id'];
+            $this->syncOrderItems($orderId, $bo);
+            return 'updated';
+        } else {
+            // Inserir pedido
+            $this->db->prepare("
+                INSERT INTO orders
+                    (tenant_id, order_number, marketplace, customer_name, status,
+                     total_amount, fee_amount, shipping_amount, discount_amount, order_date)
+                VALUES
+                    (:tid, :num, :marketplace, :customer, :status,
+                     :total, :fee, :frete, :desconto, :date)
+            ")->execute([
+                ':tid'         => $this->tenantId,
+                ':num'         => $orderNumber,
+                ':marketplace' => $marketplace,
+                ':customer'    => $customerName,
+                ':status'      => $status,
+                ':total'       => $total,
+                ':fee'         => $fee,
+                ':frete'       => $frete,
+                ':desconto'    => $desconto,
+                ':date'        => $orderDate,
+            ]);
+
+            $orderId = (int)$this->db->lastInsertId();
+            $this->syncOrderItems($orderId, $bo);
+            return 'created';
+        }
+    }
+
+    /**
+     * Sincroniza itens do pedido
+     */
+    private function syncOrderItems(int $orderId, array $bo): void {
+        $itens = $bo['itens'] ?? [];
+        if (empty($itens)) return;
+
+        // Remover itens existentes deste pedido
+        $this->db->prepare(
+            "DELETE FROM order_items WHERE order_id = :oid AND tenant_id = :tid"
+        )->execute([':oid' => $orderId, ':tid' => $this->tenantId]);
+
+        foreach ($itens as $item) {
+            $sku       = $item['codigo'] ?? '';
+            $qty       = (int)($item['quantidade'] ?? 1);
+            $unitPrice = (float)($item['valor']    ?? 0);
+            $discount  = (float)($item['desconto'] ?? 0);
+
+            // Buscar produto local pelo SKU
+            $productId = $this->findOrCreateProduct($sku, $item);
+
+            if (!$productId) continue;
+
+            // Buscar custo atual do produto
+            $costStmt = $this->db->prepare(
+                "SELECT cost_price FROM products WHERE id = :pid AND tenant_id = :tid"
+            );
+            $costStmt->execute([':pid' => $productId, ':tid' => $this->tenantId]);
+            $costRow   = $costStmt->fetch();
+            $costPrice = $costRow ? (float)$costRow['cost_price'] : 0;
+
+            $this->db->prepare("
+                INSERT INTO order_items (tenant_id, order_id, product_id, quantity, unit_price, cost_price, discount)
+                VALUES (:tid, :oid, :pid, :qty, :price, :cost, :discount)
+            ")->execute([
+                ':tid'      => $this->tenantId,
+                ':oid'      => $orderId,
+                ':pid'      => $productId,
+                ':qty'      => $qty,
+                ':price'    => $unitPrice,
+                ':cost'     => $costPrice,
+                ':discount' => $discount,
+            ]);
+        }
+    }
+
+    /**
+     * Encontra produto pelo SKU ou cria um básico
+     */
+    private function findOrCreateProduct(string $sku, array $item): ?int {
+        if (empty($sku)) return null;
+
+        $stmt = $this->db->prepare(
+            "SELECT id FROM products WHERE tenant_id = :tid AND sku = :sku LIMIT 1"
+        );
+        $stmt->execute([':tid' => $this->tenantId, ':sku' => $sku]);
+        $row = $stmt->fetch();
+
+        if ($row) return (int)$row['id'];
+
+        // Criar produto básico
+        $name = $item['descricao'] ?? ('Produto ' . $sku);
+        $this->db->prepare("
+            INSERT INTO products (tenant_id, sku, name, cost_price, sale_price, stock_quantity, status)
+            VALUES (:tid, :sku, :name, 0, :price, 0, 'active')
+        ")->execute([
+            ':tid'   => $this->tenantId,
+            ':sku'   => $sku,
+            ':name'  => $name,
+            ':price' => (float)($item['valor'] ?? 0),
+        ]);
+
+        return (int)$this->db->lastInsertId();
+    }
+}

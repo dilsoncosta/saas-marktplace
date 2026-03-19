@@ -56,6 +56,27 @@
         <i class="fas fa-box nav-icon"></i>
         Produtos
       </a>
+
+      <div class="nav-section">Integrações</div>
+      <a href="/integrations/bling" class="nav-item <?= active('/integrations/bling') ?>">
+        <i class="fas fa-plug nav-icon"></i>
+        Bling ERP
+        <?php
+          // Badge de status da integração (mini ponto verde/cinza)
+          try {
+            $blingStatusCheck = Database::getInstance()->prepare(
+              "SELECT status FROM bling_integrations WHERE tenant_id = :tid LIMIT 1"
+            );
+            $blingStatusCheck->execute([':tid' => AuthMiddleware::getTenantId()]);
+            $bRow = $blingStatusCheck->fetch();
+            if ($bRow && $bRow['status'] === 'active'): ?>
+              <span class="nav-badge nav-badge-active" title="Conectado"></span>
+            <?php elseif ($bRow && $bRow['status'] === 'error'): ?>
+              <span class="nav-badge nav-badge-error" title="Erro"></span>
+            <?php endif;
+          } catch (Exception $e) { /* silenciar */ }
+        ?>
+      </a>
     </nav>
 
     <div class="sidebar-footer">

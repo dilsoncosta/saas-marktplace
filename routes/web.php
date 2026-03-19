@@ -35,4 +35,15 @@ $router->get('/profitability',     [ProfitabilityController::class, 'index']);
 // Stock
 $router->get('/stock',             [StockController::class, 'index']);
 
+// Integrações — Bling
+$router->get('/integrations/bling',                  [BlingController::class, 'index']);
+$router->post('/integrations/bling/save',            [BlingController::class, 'saveCredentials']);
+$router->get('/integrations/bling/connect',          [BlingController::class, 'connect']);
+$router->get('/integrations/bling/callback',         [BlingController::class, 'callback']);
+$router->post('/integrations/bling/disconnect',      [BlingController::class, 'disconnect']);
+$router->post('/integrations/bling/sync',            [BlingController::class, 'sync']);
+$router->post('/integrations/bling/sync-orders',     [BlingController::class, 'syncOrdersForm']);
+$router->post('/integrations/bling/sync-products',   [BlingController::class, 'syncProductsForm']);
+$router->get('/integrations/bling/status',           [BlingController::class, 'status']);
+
 return $router;
