@@ -52,7 +52,7 @@
       </a>
 
       <div class="nav-section">Gestão</div>
-      <a href="/products" class="nav-item <?= active('/products') && !active('/products/') ? 'active' : '' ?>">
+      <a href="/products" class="nav-item <?= (parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH) === '/products') ? 'active' : '' ?>">
         <i class="fas fa-box nav-icon"></i>
         Produtos
       </a>
