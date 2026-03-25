@@ -177,7 +177,7 @@
     <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:16px;font-size:12px;">
       <div><span style="font-size:11px;font-weight:600;color:var(--gray-400);display:block;margin-bottom:3px;">PRODUTOS SYNC</span> <?= $blingIntegration['sync_products_total'] ?? '0' ?></div>
       <div><span style="font-size:11px;font-weight:600;color:var(--gray-400);display:block;margin-bottom:3px;">PEDIDOS SYNC</span> <?= $blingIntegration['sync_orders_total'] ?? '0' ?></div>
-      <div><span style="font-size:11px;font-weight:600;color:var(--gray-400);display:block;margin-bottom:3px;">ÚLTIMO SYNC</span> <?= $blingIntegration['last_sync_at'] ? date('d/m/Y H:i', strtotime($blingIntegration['last_sync_at'])) : '—' ?></div>
+      <div><span style="font-size:11px;font-weight:600;color:var(--gray-400);display:block;margin-bottom:3px;">ÚLTIMO SYNC</span> <?= $blingIntegration['last_sync_at'] ? date('d/m/Y H:i', strtotime($blingIntegration['last_sync_at'] . ' UTC')) : '—' ?></div>
     </div>
     <?php if (!empty($blingIntegration['error_message'])): ?>
       <div style="background:#fef2f2;border:1px solid #fecaca;padding:10px;border-radius:8px;font-size:12px;color:#dc2626;margin-top:12px;">
@@ -210,7 +210,7 @@
       <tbody>
         <?php foreach ($syncLogs as $log): ?>
         <tr style="border-top:1px solid var(--gray-100);">
-          <td style="padding:12px 16px;"><?= date('d/m/Y H:i', strtotime($log['started_at'])) ?></td>
+          <td style="padding:12px 16px;"><?= date('d/m/Y H:i', strtotime($log['started_at'] . ' UTC')) ?></td>
           <td style="padding:12px 16px;font-weight:500;"><?= htmlspecialchars($log['type']) ?></td>
           <td style="padding:12px 16px;text-align:center;">
             <?php if ($log['status'] === 'success'): ?>
@@ -225,7 +225,7 @@
           <td style="padding:12px 16px;text-align:center;"><?= $log['records_created'] ?? 0 ?></td>
           <td style="padding:12px 16px;text-align:center;"><?= $log['records_updated'] ?? 0 ?></td>
           <td style="padding:12px 16px;text-align:center;">
-            <?= $log['finished_at'] ? round(strtotime($log['finished_at']) - strtotime($log['started_at']), 1) . 's' : '—' ?>
+            <?= $log['finished_at'] ? round(strtotime($log['finished_at'] . ' UTC') - strtotime($log['started_at'] . ' UTC'), 1) . 's' : '—' ?>
           </td>
         </tr>
         <?php endforeach; ?>

@@ -264,10 +264,10 @@
             <div>
               <div style="font-weight:600;color:#15803d;font-size:13px;margin-bottom:6px;"><i class="fas fa-check-circle"></i> Integração Ativa</div>
               <?php if ($blingIntegration['last_sync_products']): ?>
-                <div style="font-size:12px;color:var(--gray-600);">Produtos sincronizados: <?= date('d/m/Y H:i', strtotime($blingIntegration['last_sync_products'])) ?> (<?= $blingIntegration['sync_products_total'] ?> produtos)</div>
+                <div style="font-size:12px;color:var(--gray-600);">Produtos sincronizados: <?= date('d/m/Y H:i', strtotime($blingIntegration['last_sync_products'] . ' UTC')) ?> (<?= $blingIntegration['sync_products_total'] ?> produtos)</div>
               <?php endif; ?>
               <?php if ($blingIntegration['last_sync_orders']): ?>
-                <div style="font-size:12px;color:var(--gray-600);">Pedidos sincronizados: <?= date('d/m/Y H:i', strtotime($blingIntegration['last_sync_orders'])) ?> (<?= $blingIntegration['sync_orders_total'] ?> pedidos)</div>
+                <div style="font-size:12px;color:var(--gray-600);">Pedidos sincronizados: <?= date('d/m/Y H:i', strtotime($blingIntegration['last_sync_orders'] . ' UTC')) ?> (<?= $blingIntegration['sync_orders_total'] ?> pedidos)</div>
               <?php endif; ?>
             </div>
             <form method="POST" action="/settings/bling/disconnect" style="margin:0;">

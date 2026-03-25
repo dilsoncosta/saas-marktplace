@@ -102,16 +102,20 @@ class AutoSyncService {
 
     // ==========================================
     // Liberar lock e registrar timestamp
+    // Usa gmdate() para garantir UTC (consistente
+    // com datetime('now') do SQLite)
     // ==========================================
     public function releaseLock(int $tenantId, ?string $error = null): void {
+        $nowUtc = gmdate('Y-m-d H:i:s');
         $stmt = $this->db->prepare("
             UPDATE bling_integrations
             SET auto_sync_running  = 0,
-                auto_sync_last_run = datetime('now'),
+                auto_sync_last_run = :now,
                 error_message      = :error
             WHERE tenant_id = :tid
         ");
         $stmt->execute([
+            ':now'   => $nowUtc,
             ':tid'   => $tenantId,
             ':error' => $error,
         ]);
@@ -120,14 +124,19 @@ class AutoSyncService {
     // ==========================================
     // Forçar release de locks travados
     // (segurança: libera locks > 30 min)
+    // Usa threshold absoluto baseado em now() UTC
+    // para não depender de auto_sync_last_run
     // ==========================================
     public function releaseStaleLocksAll(): void {
-        $this->db->exec("
+        // Threshold: 30 minutos atrás em UTC
+        $threshold = gmdate('Y-m-d H:i:s', time() - 1800);
+        $stmt = $this->db->prepare("
             UPDATE bling_integrations
             SET auto_sync_running = 0
             WHERE auto_sync_running = 1
-              AND datetime(auto_sync_last_run, '+30 minutes') <= datetime('now')
+              AND (auto_sync_last_run IS NULL OR auto_sync_last_run <= :threshold)
         ");
+        $stmt->execute([':threshold' => $threshold]);
     }
 
     // ==========================================
@@ -164,11 +173,19 @@ class AutoSyncService {
             return ['enabled' => false, 'interval' => 60, 'last_run' => null, 'running' => false, 'next_run' => null];
         }
 
-        $lastRun = $row['auto_sync_last_run'];
-        $interval = (int)($row['auto_sync_interval'] ?? 60);
-        $nextRun  = $lastRun
-            ? date('Y-m-d H:i:s', strtotime($lastRun) + ($interval * 60))
-            : 'Próxima requisição';
+        $lastRunUtc = $row['auto_sync_last_run']; // valor em UTC no banco
+        $interval   = (int)($row['auto_sync_interval'] ?? 60);
+
+        // Converter UTC → horário de Brasília para exibição nas views
+        // strtotime() interpretaria a string como horário local sem o sufixo UTC
+        if ($lastRunUtc) {
+            $lastRunTs = strtotime($lastRunUtc . ' UTC');
+            $lastRun   = date('Y-m-d H:i:s', $lastRunTs); // exibe em São Paulo (timezone definido)
+            $nextRun   = date('Y-m-d H:i:s', $lastRunTs + ($interval * 60));
+        } else {
+            $lastRun = null;
+            $nextRun = 'Próxima requisição';
+        }
 
         return [
             'enabled'  => (bool)$row['auto_sync_enabled'],

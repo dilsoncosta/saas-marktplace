@@ -20,9 +20,10 @@ class Database {
                     ]
                 );
                 self::$instance->exec("PRAGMA journal_mode=WAL");
-                self::$instance->exec("PRAGMA busy_timeout=5000"); // esperar até 5s em locks
+                self::$instance->exec("PRAGMA busy_timeout=30000"); // esperar até 30s em locks (sync longo)
                 self::$instance->exec("PRAGMA synchronous=NORMAL"); // melhor perf com WAL
                 self::$instance->exec("PRAGMA foreign_keys=ON");
+                self::$instance->exec("PRAGMA cache_size=-8000"); // 8MB cache
             } catch (PDOException $e) {
                 if (APP_DEBUG) {
                     die('Erro de conexão: ' . $e->getMessage());

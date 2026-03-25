@@ -53,13 +53,13 @@ $pageActions  = '<a href="/integrations/bling/status" class="btn btn-sm btn-outl
           <?php if (!empty($integration['last_sync_at'])): ?>
           <div class="info-row">
             <span class="info-label"><i class="fas fa-clock"></i> Última sincronização</span>
-            <span class="info-value"><?= date('d/m/Y H:i', strtotime($integration['last_sync_at'])) ?></span>
+            <span class="info-value"><?= date('d/m/Y H:i', strtotime($integration['last_sync_at'] . ' UTC')) ?></span>
           </div>
           <?php endif; ?>
           <?php if (!empty($integration['last_sync_orders'])): ?>
           <div class="info-row">
             <span class="info-label"><i class="fas fa-calendar-check"></i> Pedidos sincronizados em</span>
-            <span class="info-value"><?= date('d/m/Y H:i', strtotime($integration['last_sync_orders'])) ?></span>
+            <span class="info-value"><?= date('d/m/Y H:i', strtotime($integration['last_sync_orders'] . ' UTC')) ?></span>
           </div>
           <?php endif; ?>
         </div>
@@ -228,8 +228,8 @@ $pageActions  = '<a href="/integrations/bling/status" class="btn btn-sm btn-outl
         <tbody>
           <?php foreach ($logs as $log): ?>
           <?php
-            $startTs = strtotime($log['started_at']);
-            $endTs   = !empty($log['finished_at']) ? strtotime($log['finished_at']) : null;
+            $startTs = strtotime($log['started_at'] . ' UTC');
+            $endTs   = !empty($log['finished_at']) ? strtotime($log['finished_at'] . ' UTC') : null;
             $duration = $endTs ? ($endTs - $startTs) . 's' : '—';
           ?>
           <tr>
@@ -240,7 +240,7 @@ $pageActions  = '<a href="/integrations/bling/status" class="btn btn-sm btn-outl
                 <span class="badge badge-purple"><i class="fas fa-box"></i> Produtos</span>
               <?php endif; ?>
             </td>
-            <td class="text-sm"><?= date('d/m/Y H:i:s', strtotime($log['started_at'])) ?></td>
+            <td class="text-sm"><?= date('d/m/Y H:i:s', $startTs) ?></td>
             <td class="text-sm text-muted"><?= $duration ?></td>
             <td>
               <?php if ($log['status'] === 'success'): ?>

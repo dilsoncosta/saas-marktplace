@@ -154,7 +154,7 @@ $st = $statusLabels[$order['status']] ?? ['label' => ucfirst($order['status']), 
         <div>
           <div style="font-size:11px;font-weight:600;color:var(--gray-400);">CRIADO EM</div>
           <div style="font-size:13px;color:var(--gray-700);">
-            <?= $order['created_at'] ? date('d/m/Y H:i', strtotime($order['created_at'])) : '—' ?>
+            <?= $order['created_at'] ? date('d/m/Y H:i', strtotime($order['created_at'] . ' UTC')) : '—' ?>
           </div>
         </div>
       </div>

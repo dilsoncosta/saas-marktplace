@@ -73,13 +73,26 @@ class BlingSync {
             $blingProducts = $this->bling->getAllProdutos();
             $stats['processed'] = count($blingProducts);
 
-            foreach ($blingProducts as $bp) {
+            // Processar em lotes com transação para evitar "database is locked"
+            $batchSize = 50;
+            $batches   = array_chunk($blingProducts, $batchSize);
+
+            foreach ($batches as $batch) {
+                $this->db->beginTransaction();
                 try {
-                    $result = $this->upsertProduct($bp);
-                    $stats[$result]++;
+                    foreach ($batch as $bp) {
+                        try {
+                            $result = $this->upsertProduct($bp);
+                            $stats[$result]++;
+                        } catch (Exception $e) {
+                            $stats['skipped']++;
+                            error_log("BlingSync::syncProducts product {$bp['id']}: " . $e->getMessage());
+                        }
+                    }
+                    $this->db->commit();
                 } catch (Exception $e) {
-                    $stats['skipped']++;
-                    error_log("BlingSync::syncProducts product {$bp['id']}: " . $e->getMessage());
+                    $this->db->rollBack();
+                    throw $e;
                 }
             }
 
@@ -205,32 +218,44 @@ class BlingSync {
             $blingOrders = $this->bling->getAllPedidos($dataInicio, $dataFim);
             $stats['processed'] = count($blingOrders);
 
+            // Coletar todos os detalhes primeiro (API Bling), depois gravar em transação
+            $orderDetails = [];
             foreach ($blingOrders as $boSummary) {
-                try {
-                    // !! CRÍTICO: A listagem do Bling NÃO retorna os itens do pedido
-                    // Precisamos buscar cada pedido individualmente para obter os itens
-                    $boId     = (int)($boSummary['id'] ?? 0);
-                    $boDetail = null;
-
-                    if ($boId > 0) {
-                        try {
-                            $detailResponse = $this->bling->getPedido($boId);
-                            $boDetail = $detailResponse['data'] ?? $detailResponse;
-                            usleep(350000); // respeitar rate limit
-                        } catch (Exception $e) {
-                            // Se falhar no detalhe, usa o resumo (sem itens)
-                            error_log("BlingSync: falha ao buscar detalhe do pedido {$boId}: " . $e->getMessage());
-                            $boDetail = $boSummary;
-                        }
-                    } else {
-                        $boDetail = $boSummary;
+                $boId = (int)($boSummary['id'] ?? 0);
+                if ($boId > 0) {
+                    try {
+                        $detailResponse = $this->bling->getPedido($boId);
+                        $orderDetails[] = $detailResponse['data'] ?? $detailResponse;
+                        usleep(350000); // respeitar rate limit
+                    } catch (Exception $e) {
+                        error_log("BlingSync: falha ao buscar detalhe do pedido {$boId}: " . $e->getMessage());
+                        $orderDetails[] = $boSummary; // fallback sem itens
                     }
+                } else {
+                    $orderDetails[] = $boSummary;
+                }
+            }
 
-                    $result = $this->upsertOrder($boDetail);
-                    $stats[$result]++;
+            // Gravar todos os pedidos em lotes com transação
+            $batchSize = 20;
+            $batches   = array_chunk($orderDetails, $batchSize);
+
+            foreach ($batches as $batch) {
+                $this->db->beginTransaction();
+                try {
+                    foreach ($batch as $boDetail) {
+                        try {
+                            $result = $this->upsertOrder($boDetail);
+                            $stats[$result]++;
+                        } catch (Exception $e) {
+                            $stats['skipped']++;
+                            error_log("BlingSync::syncOrders order {$boDetail['id']}: " . $e->getMessage());
+                        }
+                    }
+                    $this->db->commit();
                 } catch (Exception $e) {
-                    $stats['skipped']++;
-                    error_log("BlingSync::syncOrders order {$boSummary['id']}: " . $e->getMessage());
+                    $this->db->rollBack();
+                    error_log("BlingSync::syncOrders batch rollback: " . $e->getMessage());
                 }
             }
 
