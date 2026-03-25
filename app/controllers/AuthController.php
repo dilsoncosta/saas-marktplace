@@ -166,7 +166,8 @@ class AuthController {
     // GET /forgot-password
     // ==========================================
     public function forgotForm(): void {
-        AuthMiddleware::requireGuest();
+        // Não bloqueia usuários logados — eles também podem redefinir senha
+        AuthMiddleware::init();
         $csrf    = AuthMiddleware::csrf();
         $error   = getFlash('error');
         $success = getFlash('success');
@@ -177,20 +178,29 @@ class AuthController {
     // POST /forgot-password
     // ==========================================
     public function forgot(): void {
+        AuthMiddleware::init();
+
         $token = sanitize($_POST['csrf_token'] ?? '');
         if (!AuthMiddleware::verifyCsrf($token)) {
-            setFlash('error', 'Requisição inválida.');
+            setFlash('error', 'Sessão expirada. Tente novamente.');
             redirect('/forgot-password');
         }
 
         $email   = sanitize($_POST['email'] ?? '');
+
+        if (empty($email) || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            setFlash('error', 'Informe um email válido.');
+            redirect('/forgot-password');
+        }
+
         $company = $this->companyModel->findByEmail($email);
 
         if ($company) {
             $resetToken = bin2hex(random_bytes(32));
             $this->companyModel->setResetToken($company['id'], $resetToken);
-            $link = ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http')
-                  . '://' . $_SERVER['HTTP_HOST'] . '/reset-password?token=' . $resetToken;
+
+            // Usar APP_URL (detectado automaticamente com host real)
+            $link = APP_URL . '/reset-password?token=' . $resetToken;
 
             // Tentar enviar email real
             $sent = false;
@@ -205,22 +215,24 @@ class AuthController {
 
                 $headers = "From: noreply@sellsense.com.br\r\n"
                          . "Reply-To: suporte@sellsense.com.br\r\n"
+                         . "Content-Type: text/plain; charset=UTF-8\r\n"
                          . "X-Mailer: PHP/" . phpversion();
 
-                $sent = mail($company['email'], $subject, $body, $headers);
+                $sent = @mail($company['email'], $subject, $body, $headers);
             } catch (\Exception $e) {
                 // Silencioso
             }
 
             if ($sent) {
-                setFlash('success', "Instruções de redefinição enviadas para <strong>{$email}</strong>. Verifique sua caixa de entrada (e spam).");
+                setFlash('success', "email_sent:{$email}");
             } else {
-                // Fallback: exibir link direto (modo de desenvolvimento)
-                setFlash('success', "Link de redefinição gerado. <br><small style='opacity:0.75;word-break:break-all;'>Use o link: <a href='{$link}' style='color:inherit;'>{$link}</a></small>");
+                // Fallback: passar o link via sessão para exibir botão na view
+                $_SESSION['reset_link'] = $link;
+                setFlash('success', 'link_ready');
             }
         } else {
-            // Por segurança, sempre exibir mensagem genérica
-            setFlash('success', 'Se o email estiver cadastrado, você receberá as instruções em breve.');
+            // Por segurança, mensagem genérica (não revelar se email existe)
+            setFlash('success', 'generic');
         }
 
         redirect('/forgot-password');
@@ -230,39 +242,88 @@ class AuthController {
     // GET /reset-password
     // ==========================================
     public function resetForm(): void {
-        $token   = sanitize($_GET['token'] ?? '');
+        // Iniciar sessão sem exigir login nem bloquear logados
+        AuthMiddleware::init();
+
+        $token = sanitize($_GET['token'] ?? '');
+
+        if (empty($token)) {
+            setFlash('error', 'Link de redefinição inválido. Solicite um novo.');
+            redirect('/forgot-password');
+        }
+
         $company = $this->companyModel->findByResetToken($token);
 
         if (!$company) {
-            setFlash('error', 'Token inválido ou expirado.');
-            redirect('/login');
+            setFlash('error', 'Link de redefinição inválido ou expirado. Solicite um novo.');
+            redirect('/forgot-password');
         }
 
-        $csrf = AuthMiddleware::csrf();
-        render('auth/reset', compact('csrf', 'token'));
+        // Gerar CSRF dedicado para o reset (independente da sessão do usuário logado)
+        if (!isset($_SESSION['reset_csrf'])) {
+            $_SESSION['reset_csrf'] = bin2hex(random_bytes(32));
+        }
+        $csrf  = $_SESSION['reset_csrf'];
+        $error = getFlash('error');
+        render('auth/reset', compact('csrf', 'token', 'error'));
     }
 
     // ==========================================
     // POST /reset-password
     // ==========================================
     public function reset(): void {
-        $token    = sanitize($_POST['token']            ?? '');
-        $password = $_POST['password']                  ?? '';
-        $confirm  = $_POST['password_confirm']          ?? '';
+        AuthMiddleware::init();
+
+        $token    = sanitize($_POST['token']           ?? '');
+        $password = $_POST['password']                 ?? '';
+        $confirm  = $_POST['password_confirm']         ?? '';
+        $csrf     = sanitize($_POST['csrf_token']      ?? '');
+
+        // Verificar CSRF dedicado do reset
+        $validCsrf = isset($_SESSION['reset_csrf']) && hash_equals($_SESSION['reset_csrf'], $csrf);
+        // Fallback: aceitar também o CSRF de sessão normal
+        if (!$validCsrf) {
+            $validCsrf = AuthMiddleware::verifyCsrf($csrf);
+        }
+
+        if (!$validCsrf) {
+            setFlash('error', 'Sessão expirada. Solicite um novo link de redefinição.');
+            redirect('/forgot-password');
+        }
+
+        if (empty($token)) {
+            setFlash('error', 'Token inválido. Solicite um novo link.');
+            redirect('/forgot-password');
+        }
 
         $company = $this->companyModel->findByResetToken($token);
         if (!$company) {
-            setFlash('error', 'Token inválido ou expirado.');
-            redirect('/login');
+            setFlash('error', 'Link inválido ou expirado. Solicite um novo link de redefinição.');
+            redirect('/forgot-password');
         }
 
-        if (strlen($password) < 8 || $password !== $confirm) {
-            setFlash('error', 'Senha inválida ou não confere.');
-            redirect('/reset-password?token=' . $token);
+        if (strlen($password) < 8) {
+            setFlash('error', 'A senha deve ter no mínimo 8 caracteres.');
+            redirect('/reset-password?token=' . urlencode($token));
         }
 
+        if ($password !== $confirm) {
+            setFlash('error', 'As senhas não conferem.');
+            redirect('/reset-password?token=' . urlencode($token));
+        }
+
+        // Alterar senha e limpar token
         $this->companyModel->resetPassword($company['id'], $password);
-        setFlash('success', 'Senha alterada com sucesso!');
+
+        // Limpar CSRF do reset
+        unset($_SESSION['reset_csrf']);
+
+        // Se usuário estava logado com esta conta, deslogar para forçar novo login
+        if (isset($_SESSION['company_id']) && $_SESSION['company_id'] == $company['id']) {
+            AuthMiddleware::logout();
+        }
+
+        setFlash('success', '✅ Senha alterada com sucesso! Faça login com sua nova senha.');
         redirect('/login');
     }
 }
