@@ -9,6 +9,8 @@
   <link href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css" rel="stylesheet">
   <link href="/assets/css/app.css" rel="stylesheet">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <!-- Chart.js carregado no head para garantir disponibilidade nos scripts inline das views -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 </head>
 <body>
 <?php
@@ -275,7 +277,6 @@
   </div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="/assets/js/app.js"></script>
 </body>
 </html>

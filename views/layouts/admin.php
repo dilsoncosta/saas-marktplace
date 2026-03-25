@@ -37,6 +37,7 @@
     .admin-badge-suspended { background:#fef3c7;color:#92400e; }
     .admin-badge-cancelled { background:#f3f4f6;color:#6b7280; }
   </style>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 </head>
 <body>
 
@@ -105,7 +106,6 @@
   <?= $pageContent ?>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="/assets/js/app.js"></script>
 <script>
 // Toggle menu admin
