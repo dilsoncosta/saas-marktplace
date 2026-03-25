@@ -1,67 +1,29 @@
 <?php
 // ============================================
 // Service: AutoSyncService
-// Pseudo-cron interno — roda sincronização do
-// Bling automaticamente em background.
+// Gerencia sincronização automática do Bling.
 //
-// Estratégia:
-//   - Chamado em cada requisição HTTP via hook
-//   - Verifica se passaram X minutos desde o
-//     último sync de cada tenant ativo
-//   - Dispara php8.2 cron/run.php em background
-//     via exec() para não bloquear a resposta
-//   - Lock (auto_sync_running) evita execuções
-//     simultâneas por tenant
+// Fluxo:
+//   - PM2 chama cron/run.php a cada 60s via worker.js
+//   - run.php verifica quais tenants precisam de sync
+//   - acquireLock() grava started_at + running=1
+//   - releaseLock() grava running=0 + last_run (UTC)
+//   - releaseStaleLocksAll() libera locks presos há
+//     mais de 10 min (baseado em started_at)
+//   - cleanup_lock.php é chamado pelo worker.js
+//     após matar o PHP por timeout
 // ============================================
 
 class AutoSyncService {
 
     private PDO $db;
 
-    // Intervalo mínimo entre checks (segundos)
-    // Evita verificar o banco a cada requisição
-    const CHECK_LOCK_FILE = '/tmp/sellsense_autosync_last_check';
-    const CHECK_INTERVAL  = 60; // checar no máx 1x por minuto
-
     public function __construct() {
         $this->db = Database::getInstance();
     }
 
     // ==========================================
-    // Hook chamado em cada requisição HTTP
-    // Roda rápido — só dispara se necessário
-    // ==========================================
-    public static function tick(): void {
-        // Verificar se passou tempo suficiente desde o último check
-        // (evita hit no banco em cada request)
-        $lockFile = self::CHECK_LOCK_FILE;
-        $now      = time();
-
-        if (file_exists($lockFile)) {
-            $lastCheck = (int)file_get_contents($lockFile);
-            if (($now - $lastCheck) < self::CHECK_INTERVAL) {
-                return; // Ainda não é hora de checar
-            }
-        }
-
-        // Atualizar timestamp do check
-        @file_put_contents($lockFile, $now);
-
-        // Rodar verificação em background (não bloqueia resposta HTTP)
-        $phpBin  = PHP_BINARY;
-        $script  = dirname(__DIR__, 2) . '/cron/run.php';
-        $logFile = dirname(__DIR__, 2) . '/logs/autosync.log';
-
-        if (file_exists($script)) {
-            // exec() com & — dispara em background e retorna imediatamente
-            $cmd = "{$phpBin} {$script} >> {$logFile} 2>&1 &";
-            @exec($cmd);
-        }
-    }
-
-    // ==========================================
     // Verificar quais tenants precisam de sync
-    // Chamado pelo cron/run.php
     // ==========================================
     public function getTenantsNeedingSync(): array {
         $sql = "
@@ -87,31 +49,32 @@ class AutoSyncService {
 
     // ==========================================
     // Adquirir lock para um tenant
+    // Grava started_at para detectar travamentos
     // ==========================================
     public function acquireLock(int $tenantId): bool {
-        // Tentativa atômica: só atualiza se ainda não está rodando
+        $nowUtc = gmdate('Y-m-d H:i:s');
         $stmt = $this->db->prepare("
             UPDATE bling_integrations
-            SET auto_sync_running = 1
+            SET auto_sync_running    = 1,
+                auto_sync_started_at = :now
             WHERE tenant_id = :tid
               AND auto_sync_running = 0
         ");
-        $stmt->execute([':tid' => $tenantId]);
+        $stmt->execute([':now' => $nowUtc, ':tid' => $tenantId]);
         return $stmt->rowCount() > 0;
     }
 
     // ==========================================
-    // Liberar lock e registrar timestamp
-    // Usa gmdate() para garantir UTC (consistente
-    // com datetime('now') do SQLite)
+    // Liberar lock e registrar timestamp (UTC)
     // ==========================================
     public function releaseLock(int $tenantId, ?string $error = null): void {
         $nowUtc = gmdate('Y-m-d H:i:s');
         $stmt = $this->db->prepare("
             UPDATE bling_integrations
-            SET auto_sync_running  = 0,
-                auto_sync_last_run = :now,
-                error_message      = :error
+            SET auto_sync_running    = 0,
+                auto_sync_last_run   = :now,
+                auto_sync_started_at = NULL,
+                error_message        = :error
             WHERE tenant_id = :tid
         ");
         $stmt->execute([
@@ -122,19 +85,22 @@ class AutoSyncService {
     }
 
     // ==========================================
-    // Forçar release de locks travados
-    // (segurança: libera locks > 30 min)
-    // Usa threshold absoluto baseado em now() UTC
-    // para não depender de auto_sync_last_run
+    // Liberar locks travados há mais de 10 min
+    // Usa started_at — não depende de last_run
+    // Chamado no início de todo run do cron
     // ==========================================
     public function releaseStaleLocksAll(): void {
-        // Threshold: 30 minutos atrás em UTC
-        $threshold = gmdate('Y-m-d H:i:s', time() - 1800);
+        // Locks ativos há mais de 10 minutos são considerados travados
+        $threshold = gmdate('Y-m-d H:i:s', time() - 600);
         $stmt = $this->db->prepare("
             UPDATE bling_integrations
-            SET auto_sync_running = 0
+            SET auto_sync_running    = 0,
+                auto_sync_started_at = NULL
             WHERE auto_sync_running = 1
-              AND (auto_sync_last_run IS NULL OR auto_sync_last_run <= :threshold)
+              AND (
+                auto_sync_started_at IS NULL
+                OR auto_sync_started_at <= :threshold
+              )
         ");
         $stmt->execute([':threshold' => $threshold]);
     }
@@ -151,18 +117,21 @@ class AutoSyncService {
             WHERE tenant_id = :tid
         ")->execute([
             ':enabled'  => $enabled ? 1 : 0,
-            ':interval' => max(15, min(1440, $intervalMinutes)), // entre 15min e 24h
+            ':interval' => max(15, min(1440, $intervalMinutes)),
             ':tid'      => $tenantId,
         ]);
     }
 
     // ==========================================
     // Status do auto-sync para um tenant
+    // Retorna horários já convertidos para Brasília
     // ==========================================
     public static function getStatus(int $tenantId): array {
         $pdo  = Database::getInstance();
         $stmt = $pdo->prepare("
-            SELECT auto_sync_enabled, auto_sync_interval, auto_sync_last_run, auto_sync_running
+            SELECT auto_sync_enabled, auto_sync_interval,
+                   auto_sync_last_run, auto_sync_running,
+                   auto_sync_started_at
             FROM bling_integrations
             WHERE tenant_id = :tid
         ");
@@ -173,14 +142,13 @@ class AutoSyncService {
             return ['enabled' => false, 'interval' => 60, 'last_run' => null, 'running' => false, 'next_run' => null];
         }
 
-        $lastRunUtc = $row['auto_sync_last_run']; // valor em UTC no banco
+        $lastRunUtc = $row['auto_sync_last_run']; // UTC no banco
         $interval   = (int)($row['auto_sync_interval'] ?? 60);
 
-        // Converter UTC → horário de Brasília para exibição nas views
-        // strtotime() interpretaria a string como horário local sem o sufixo UTC
+        // Converter UTC → Brasília (timezone já definido em config/app.php)
         if ($lastRunUtc) {
             $lastRunTs = strtotime($lastRunUtc . ' UTC');
-            $lastRun   = date('Y-m-d H:i:s', $lastRunTs); // exibe em São Paulo (timezone definido)
+            $lastRun   = date('Y-m-d H:i:s', $lastRunTs);
             $nextRun   = date('Y-m-d H:i:s', $lastRunTs + ($interval * 60));
         } else {
             $lastRun = null;
