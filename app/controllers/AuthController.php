@@ -189,11 +189,38 @@ class AuthController {
         if ($company) {
             $resetToken = bin2hex(random_bytes(32));
             $this->companyModel->setResetToken($company['id'], $resetToken);
-            $link = APP_URL . '/reset-password?token=' . $resetToken;
-            // Em produção: enviar email real
-            setFlash('success', "Link de redefinição enviado para {$email}. <br><small style='opacity:0.7'>Demo: <a href='{$link}'>{$link}</a></small>");
+            $link = ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http')
+                  . '://' . $_SERVER['HTTP_HOST'] . '/reset-password?token=' . $resetToken;
+
+            // Tentar enviar email real
+            $sent = false;
+            try {
+                $subject = 'Redefinição de senha — SellSense';
+                $body    = "Olá, {$company['name']}!\n\n"
+                         . "Recebemos uma solicitação de redefinição de senha para sua conta.\n\n"
+                         . "Clique no link abaixo para criar uma nova senha (válido por 1 hora):\n"
+                         . "{$link}\n\n"
+                         . "Se você não solicitou isso, ignore este e-mail.\n\n"
+                         . "Equipe SellSense";
+
+                $headers = "From: noreply@sellsense.com.br\r\n"
+                         . "Reply-To: suporte@sellsense.com.br\r\n"
+                         . "X-Mailer: PHP/" . phpversion();
+
+                $sent = mail($company['email'], $subject, $body, $headers);
+            } catch (\Exception $e) {
+                // Silencioso
+            }
+
+            if ($sent) {
+                setFlash('success', "Instruções de redefinição enviadas para <strong>{$email}</strong>. Verifique sua caixa de entrada (e spam).");
+            } else {
+                // Fallback: exibir link direto (modo de desenvolvimento)
+                setFlash('success', "Link de redefinição gerado. <br><small style='opacity:0.75;word-break:break-all;'>Use o link: <a href='{$link}' style='color:inherit;'>{$link}</a></small>");
+            }
         } else {
-            setFlash('success', 'Se o email existir, você receberá as instruções.');
+            // Por segurança, sempre exibir mensagem genérica
+            setFlash('success', 'Se o email estiver cadastrado, você receberá as instruções em breve.');
         }
 
         redirect('/forgot-password');

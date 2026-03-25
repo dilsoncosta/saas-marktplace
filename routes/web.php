@@ -68,6 +68,10 @@ $router->post('/admin/companies/update',     [AdminController::class, 'updateCom
 $router->post('/admin/subscription/update',  [AdminController::class, 'updateSubscription']);
 $router->get('/admin/admins',                [AdminController::class, 'listAdmins']);
 $router->post('/admin/admins/create',        [AdminController::class, 'createAdmin']);
+$router->post('/admin/admins/delete',        [AdminController::class, 'deleteAdmin']);
+$router->get('/admin/profile',               [AdminController::class, 'profileForm']);
+$router->post('/admin/profile/update',       [AdminController::class, 'updateProfile']);
+$router->post('/admin/profile/password',     [AdminController::class, 'updateAdminPassword']);
 
 // ==========================================
 // API — Bling (legado, mantido para compatibilidade)

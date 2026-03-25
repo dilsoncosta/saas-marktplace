@@ -5,12 +5,12 @@
       <p>Recuperar senha</p>
     </div>
 
-    <?php if ($error = getFlash('error')): ?>
+    <?php if ($error): ?>
       <div class="alert alert-error"><i class="fas fa-exclamation-circle"></i> <?= htmlspecialchars($error) ?></div>
     <?php endif; ?>
-    <?php if ($success = getFlash('success')): ?>
+    <?php if ($success): ?>
       <div class="alert alert-success" style="font-size:0.82rem">
-        <i class="fas fa-check-circle"></i> <?= htmlspecialchars($success) ?>
+        <i class="fas fa-check-circle"></i> <?= $success ?>
       </div>
     <?php endif; ?>
 

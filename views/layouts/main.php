@@ -14,11 +14,33 @@
 <?php
   $currentPath = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
   $company     = $company ?? AuthMiddleware::getCompany();
-  $subStatus   = $company['subscription_status'] ?? 'active';
-  $subEnd      = $company['subscription_end']    ?? '';
-  $isExpired   = in_array($subStatus, ['expired','cancelled','suspended']);
 
-  // Verificar badge Bling na sidebar
+  // ─── Verificar expiração pela data real (não só pelo campo status) ───
+  $subStatus = $company['subscription_status'] ?? 'active';
+  $subEnd    = $company['subscription_end']    ?? '';
+  $subStart  = $company['subscription_start']  ?? '';
+
+  // Expirado se: status já está como expirado/cancelado/suspenso
+  // OU se a data fim já passou (mesmo que status ainda diga 'active')
+  $isExpiredByStatus = in_array($subStatus, ['expired','cancelled','suspended']);
+  $isExpiredByDate   = $subEnd && strtotime($subEnd) < strtotime(date('Y-m-d'));
+  $isExpired         = $isExpiredByStatus || $isExpiredByDate;
+
+  // Se expirou pela data mas status ainda 'active' → auto-expirar silenciosamente
+  if ($isExpiredByDate && !$isExpiredByStatus) {
+      try {
+          $dbChk = Database::getInstance();
+          $dbChk->prepare(
+              "UPDATE companies SET subscription_status='expired', updated_at=CURRENT_TIMESTAMP WHERE id=:id"
+          )->execute([':id' => $company['id']]);
+          // Atualizar sessão
+          $company['subscription_status'] = 'expired';
+          AuthMiddleware::refreshCompany($company + ['subscription_status' => 'expired']);
+      } catch (Exception $e) {}
+      $subStatus = 'expired';
+  }
+
+  // Badge Bling na sidebar
   $blingActive = false;
   $blingError  = false;
   try {
@@ -33,24 +55,28 @@
       }
   } catch (Exception $e) {}
 
-  // Helper de active
-  function isActive(string $path, bool $exact = false): string {
-      global $currentPath;
-      if ($exact) return $currentPath === $path ? 'active' : '';
-      return str_starts_with($currentPath, $path) ? 'active' : '';
-  }
+  // Dias restantes
+  $daysLeft = 9999;
+  if ($subEnd) $daysLeft = (int)ceil((strtotime($subEnd) - time()) / 86400);
 ?>
 
 <?php if ($isExpired): ?>
-<!-- BANNER ASSINATURA EXPIRADA -->
-<div style="position:fixed;top:0;left:0;right:0;z-index:9999;background:#ef4444;color:#fff;text-align:center;padding:10px 20px;font-size:13px;font-weight:600;">
+<!-- BANNER ASSINATURA EXPIRADA/VENCIDA -->
+<div style="position:fixed;top:0;left:0;right:0;z-index:9999;background:linear-gradient(90deg,#dc2626,#b91c1c);color:#fff;text-align:center;padding:10px 20px;font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:12px;">
   <i class="fas fa-exclamation-triangle"></i>
-  Sua assinatura expirou em <?= $subEnd ? date('d/m/Y', strtotime($subEnd)) : '' ?>.
-  Entre em contato para renovar e manter o acesso.
-  &nbsp;|&nbsp;
-  <a href="mailto:suporte@sellsense.com.br" style="color:#fff;text-decoration:underline;">Falar com suporte</a>
+  <span>
+    <?php if ($isExpiredByDate && $subEnd): ?>
+      Sua assinatura venceu em <?= date('d/m/Y', strtotime($subEnd)) ?> —
+    <?php else: ?>
+      Acesso <?= $subStatus === 'suspended' ? 'suspenso' : 'cancelado' ?> —
+    <?php endif; ?>
+    Entre em contato para renovar.
+  </span>
+  <a href="mailto:suporte@sellsense.com.br" style="color:#fef2f2;border:1px solid rgba(255,255,255,.4);padding:3px 10px;border-radius:12px;text-decoration:none;font-size:11px;">
+    <i class="fas fa-envelope"></i> Suporte
+  </a>
 </div>
-<div style="height:40px;"></div>
+<div style="height:42px;"></div>
 <?php endif; ?>
 
 <div class="app-layout">
@@ -65,13 +91,16 @@
     <nav class="sidebar-nav">
 
       <?php if ($isExpired): ?>
-      <!-- Assinatura expirada: só mostra dashboard -->
+      <!-- Assinatura vencida: menu bloqueado -->
       <a href="/dashboard" class="nav-item <?= isActive('/dashboard', true) ?>">
         <i class="fas fa-chart-line nav-icon"></i> Dashboard
       </a>
-      <div style="margin:12px 16px;padding:12px;background:rgba(239,68,68,0.15);border-radius:8px;font-size:11px;color:#fca5a5;line-height:1.5;">
-        <i class="fas fa-lock" style="margin-right:4px;"></i>
-        Acesso suspenso.<br>Renove sua assinatura.
+      <a href="/settings" class="nav-item <?= isActive('/settings', true) ?>">
+        <i class="fas fa-cog nav-icon"></i> Minha Conta
+      </a>
+      <div style="margin:12px 16px;padding:12px;background:rgba(239,68,68,.15);border-radius:8px;font-size:11px;color:#fca5a5;line-height:1.6;">
+        <div style="font-weight:700;margin-bottom:4px;"><i class="fas fa-lock"></i> Acesso bloqueado</div>
+        Assinatura vencida. Renove para desbloquear todos os módulos.
       </div>
 
       <?php else: ?>
@@ -108,13 +137,10 @@
       <div class="nav-section">Configurações</div>
       <a href="/settings" class="nav-item <?= isActive('/settings') ?>">
         <i class="fas fa-cog nav-icon"></i> Minha Conta
-      </a>
-      <a href="/settings/bling" class="nav-item <?= isActive('/settings/bling', true) ?>">
-        <i class="fas fa-plug nav-icon"></i> Bling ERP
         <?php if ($blingActive): ?>
-          <span class="nav-badge-active" title="Conectado"></span>
+          <span class="nav-badge-active" title="Bling conectado" style="margin-left:auto;width:7px;height:7px;border-radius:50%;background:#10b981;display:inline-block;"></span>
         <?php elseif ($blingError): ?>
-          <span class="nav-badge-error" title="Erro na integração"></span>
+          <span style="margin-left:auto;width:7px;height:7px;border-radius:50%;background:#ef4444;display:inline-block;" title="Erro Bling"></span>
         <?php endif; ?>
       </a>
       <?php endif; ?>
@@ -136,15 +162,13 @@
           <div class="sidebar-company-name"><?= htmlspecialchars($company['name'] ?? '') ?></div>
           <div class="sidebar-company-plan">
             <?php
-              $st = $company['subscription_status'] ?? 'active';
-              $tp = $company['subscription_type']   ?? 'trial';
-              $colors = ['active'=>'#10b981','expired'=>'#ef4444','suspended'=>'#f59e0b','cancelled'=>'#6b7280'];
-              $labels = ['active'=>'Ativo','expired'=>'Expirado','suspended'=>'Suspenso','cancelled'=>'Cancelado'];
-              $tpLabel = $tp === 'production' ? 'Produção' : 'Trial';
+              $stColors = ['active'=>'#10b981','expired'=>'#ef4444','suspended'=>'#f59e0b','cancelled'=>'#6b7280'];
+              $stLabels = ['active'=>'Ativo','expired'=>'Expirado','suspended'=>'Suspenso','cancelled'=>'Cancelado'];
+              $tpLabel  = ($company['subscription_type'] ?? 'trial') === 'production' ? 'Produção' : 'Trial';
+              $stColor  = $stColors[$subStatus] ?? '#6b7280';
+              $stLabel  = $stLabels[$subStatus] ?? $subStatus;
             ?>
-            <span style="font-size:10px;font-weight:600;color:<?= $colors[$st] ?? '#6b7280' ?>;">
-              ● <?= $labels[$st] ?? $st ?>
-            </span>
+            <span style="font-size:10px;font-weight:600;color:<?= $stColor ?>;">● <?= $stLabel ?></span>
             <span style="font-size:10px;color:var(--gray-500);margin-left:4px;"><?= $tpLabel ?></span>
           </div>
         </div>
@@ -163,51 +187,67 @@
       <div class="topbar-title">
         <?= htmlspecialchars($pageTitle ?? APP_NAME) ?>
       </div>
-      <div class="topbar-actions">
-        <!-- Alerta de assinatura próxima do vencimento -->
-        <?php
-          $daysLeft = 9999;
-          if ($subEnd) $daysLeft = (int)ceil((strtotime($subEnd) - time()) / 86400);
-        ?>
+      <div class="topbar-actions" style="display:flex;align-items:center;gap:12px;">
+
+        <!-- Alerta: assinatura próxima do vencimento -->
         <?php if ($daysLeft <= 7 && $daysLeft >= 0 && !$isExpired): ?>
-          <span style="font-size:11px;background:#fef3c7;color:#92400e;padding:4px 10px;border-radius:20px;font-weight:600;">
-            <i class="fas fa-clock"></i> Assinatura expira em <?= $daysLeft ?> dia<?= $daysLeft !== 1 ? 's' : '' ?>
+          <span style="font-size:11px;background:#fef3c7;color:#92400e;padding:4px 10px;border-radius:20px;font-weight:600;white-space:nowrap;">
+            <i class="fas fa-clock"></i> Expira em <?= $daysLeft ?> dia<?= $daysLeft !== 1 ? 's' : '' ?>
           </span>
         <?php endif; ?>
 
-        <!-- Foto do usuário -->
-        <a href="/settings" style="display:flex;align-items:center;gap:8px;text-decoration:none;color:var(--gray-700);">
+        <!-- Foto do usuário (só foto, sem nome) -->
+        <a href="/settings" title="<?= htmlspecialchars($company['name'] ?? '') ?>"
+           style="display:flex;align-items:center;text-decoration:none;flex-shrink:0;">
           <?php if (!empty($company['avatar_path']) && file_exists(__DIR__ . '/../../public' . $company['avatar_path'])): ?>
             <img src="<?= htmlspecialchars($company['avatar_path']) ?>"
-                 style="width:32px;height:32px;border-radius:50%;object-fit:cover;border:2px solid var(--gray-200);" alt="Avatar">
+                 style="width:34px;height:34px;border-radius:50%;object-fit:cover;border:2px solid var(--gray-200);" alt="Avatar">
           <?php else: ?>
-            <div style="width:32px;height:32px;border-radius:50%;background:var(--primary);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;border:2px solid var(--gray-200);">
+            <div style="width:34px;height:34px;border-radius:50%;background:var(--primary);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;border:2px solid var(--gray-200);flex-shrink:0;">
               <?= strtoupper(substr($company['name'] ?? 'U', 0, 1)) ?>
             </div>
           <?php endif; ?>
-          <span class="text-sm" style="font-size:12px;font-weight:500;"><?= htmlspecialchars($company['name'] ?? '') ?></span>
         </a>
       </div>
     </header>
 
     <!-- CONTEÚDO DA PÁGINA -->
     <main class="page-content">
+      <!-- Flash messages -->
       <?php if ($flash = getFlash('success')): ?>
-        <div class="alert alert-success"><i class="fas fa-check-circle"></i> <?= $flash ?></div>
+        <div class="alert alert-success" style="margin-bottom:16px;">
+          <i class="fas fa-check-circle"></i> <?= $flash ?>
+        </div>
       <?php endif; ?>
       <?php if ($flash = getFlash('error')): ?>
-        <div class="alert alert-error"><i class="fas fa-exclamation-circle"></i> <?= htmlspecialchars($flash) ?></div>
+        <div class="alert alert-error" style="margin-bottom:16px;">
+          <i class="fas fa-exclamation-circle"></i> <?= htmlspecialchars($flash) ?>
+        </div>
       <?php endif; ?>
 
-      <?php if ($isExpired && $currentPath !== '/dashboard'): ?>
-        <!-- Bloqueio de módulos para assinatura expirada -->
-        <div style="text-align:center;padding:80px 20px;">
-          <i class="fas fa-lock" style="font-size:3rem;color:var(--gray-300);margin-bottom:16px;display:block;"></i>
-          <h2 style="color:var(--gray-700);margin-bottom:8px;">Acesso Suspenso</h2>
-          <p style="color:var(--gray-500);margin-bottom:24px;">Sua assinatura expirou. Renove para voltar a usar todos os módulos.</p>
-          <a href="mailto:suporte@sellsense.com.br" class="btn btn-primary">
-            <i class="fas fa-envelope"></i> Falar com suporte
-          </a>
+      <?php if ($isExpired && !in_array($currentPath, ['/dashboard', '/settings', '/logout'])): ?>
+        <!-- Bloqueio: assinatura vencida -->
+        <div style="text-align:center;padding:80px 20px;max-width:480px;margin:0 auto;">
+          <div style="width:72px;height:72px;border-radius:50%;background:#fee2e2;display:flex;align-items:center;justify-content:center;margin:0 auto 20px;">
+            <i class="fas fa-lock" style="font-size:28px;color:#dc2626;"></i>
+          </div>
+          <h2 style="color:var(--gray-800);margin-bottom:8px;font-size:1.4rem;">Acesso Bloqueado</h2>
+          <p style="color:var(--gray-500);margin-bottom:6px;">
+            <?php if ($isExpiredByDate && $subEnd): ?>
+              Sua assinatura venceu em <strong><?= date('d/m/Y', strtotime($subEnd)) ?></strong>.
+            <?php else: ?>
+              Sua conta está <?= $subStatus === 'suspended' ? 'suspensa' : 'cancelada' ?>.
+            <?php endif; ?>
+          </p>
+          <p style="color:var(--gray-400);font-size:13px;margin-bottom:28px;">Entre em contato com o suporte para renovar e voltar a usar todos os módulos.</p>
+          <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
+            <a href="mailto:suporte@sellsense.com.br" class="btn btn-primary">
+              <i class="fas fa-envelope"></i> Falar com suporte
+            </a>
+            <a href="/settings" class="btn btn-secondary">
+              <i class="fas fa-user"></i> Minha Conta
+            </a>
+          </div>
         </div>
       <?php else: ?>
         <?= $pageContent ?>

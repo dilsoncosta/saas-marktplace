@@ -129,3 +129,12 @@ function active(string $path): string {
     $current = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
     return str_starts_with($current, $path) ? 'active' : '';
 }
+
+// isActive — helper de menu ativo (definido globalmente para evitar redeclaração)
+if (!function_exists('isActive')) {
+    function isActive(string $path, bool $exact = false): string {
+        $cp = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
+        if ($exact) return $cp === $path ? 'active' : '';
+        return str_starts_with($cp, $path) ? 'active' : '';
+    }
+}

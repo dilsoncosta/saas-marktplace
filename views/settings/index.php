@@ -1,6 +1,6 @@
-<?php $pageTitle = 'Configurações'; ?>
+<?php $pageTitle = 'Minha Conta'; ?>
 
-<div style="max-width:800px;">
+<div style="max-width:860px;">
 
   <!-- Cabeçalho -->
   <div style="display:flex;align-items:center;gap:16px;margin-bottom:28px;">
@@ -17,9 +17,22 @@
     </div>
   </div>
 
+  <!-- Alertas flash inline -->
+  <?php if (!empty($success)): ?>
+    <div class="alert alert-success" style="margin-bottom:16px;" id="settingsAlert">
+      <i class="fas fa-check-circle"></i> <?= htmlspecialchars($success) ?>
+    </div>
+  <?php endif; ?>
+  <?php if (!empty($error)): ?>
+    <div class="alert alert-error" style="margin-bottom:16px;" id="settingsAlert">
+      <i class="fas fa-exclamation-circle"></i> <?= htmlspecialchars($error) ?>
+    </div>
+  <?php endif; ?>
+
   <!-- Tabs -->
   <div style="display:flex;border-bottom:2px solid var(--gray-200);margin-bottom:24px;gap:0;">
     <button class="settings-tab active" data-tab="profile"><i class="fas fa-user"></i> Meu Perfil</button>
+    <button class="settings-tab" data-tab="subscription"><i class="fas fa-calendar-check"></i> Assinatura</button>
     <button class="settings-tab" data-tab="password"><i class="fas fa-lock"></i> Senha</button>
     <button class="settings-tab" data-tab="bling"><i class="fas fa-plug"></i> Bling ERP</button>
   </div>
@@ -87,6 +100,110 @@
             </button>
           </div>
         </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB: Assinatura -->
+  <div class="settings-panel" id="panel-subscription" style="display:none;">
+    <div class="card">
+      <div class="card-header"><h3><i class="fas fa-calendar-check"></i> Dados da Assinatura</h3></div>
+      <div class="card-body">
+        <?php
+          $subStatus  = $company['subscription_status'] ?? 'active';
+          $subType    = $company['subscription_type']   ?? 'trial';
+          $subPeriod  = $company['subscription_period'] ?? 'monthly';
+          $subStart   = $company['subscription_start']  ?? '';
+          $subEnd     = $company['subscription_end']    ?? '';
+          $stColors   = ['active'=>'#10b981','expired'=>'#ef4444','suspended'=>'#f59e0b','cancelled'=>'#6b7280'];
+          $stLabels   = ['active'=>'Ativa','expired'=>'Expirada','suspended'=>'Suspensa','cancelled'=>'Cancelada'];
+          $typeLabels = ['trial'=>'Trial','production'=>'Produção'];
+          $perLabels  = ['monthly'=>'Mensal','biannual'=>'Semestral','annual'=>'Anual'];
+          $stColor    = $stColors[$subStatus]  ?? '#6b7280';
+          $stLabel    = $stLabels[$subStatus]  ?? $subStatus;
+          $typeLabel  = $typeLabels[$subType]  ?? $subType;
+          $perLabel   = $perLabels[$subPeriod] ?? $subPeriod;
+
+          // Dias restantes
+          $daysLeft = null;
+          if ($subEnd) {
+            $diff = (int)ceil((strtotime($subEnd) - time()) / 86400);
+            $daysLeft = $diff;
+          }
+        ?>
+
+        <!-- Grid de informações -->
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:24px;">
+
+          <div style="background:var(--gray-50);border-radius:10px;padding:16px;border:1px solid var(--gray-200);">
+            <div style="font-size:11px;font-weight:600;color:var(--gray-500);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px;">Situação</div>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span style="width:10px;height:10px;border-radius:50%;background:<?= $stColor ?>;display:inline-block;"></span>
+              <span style="font-size:15px;font-weight:700;color:<?= $stColor ?>;"><?= $stLabel ?></span>
+            </div>
+          </div>
+
+          <div style="background:var(--gray-50);border-radius:10px;padding:16px;border:1px solid var(--gray-200);">
+            <div style="font-size:11px;font-weight:600;color:var(--gray-500);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px;">Tipo de Conta</div>
+            <div style="font-size:15px;font-weight:700;color:var(--gray-800);"><?= $typeLabel ?></div>
+            <div style="font-size:11px;color:var(--gray-400);margin-top:2px;"><?= $perLabel ?></div>
+          </div>
+
+          <div style="background:var(--gray-50);border-radius:10px;padding:16px;border:1px solid var(--gray-200);">
+            <div style="font-size:11px;font-weight:600;color:var(--gray-500);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px;">Data de Início</div>
+            <div style="font-size:15px;font-weight:700;color:var(--gray-800);">
+              <?= $subStart ? date('d/m/Y', strtotime($subStart)) : '—' ?>
+            </div>
+          </div>
+
+          <div style="background:var(--gray-50);border-radius:10px;padding:16px;border:1px solid var(--gray-200);">
+            <div style="font-size:11px;font-weight:600;color:var(--gray-500);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px;">Data de Vencimento</div>
+            <div style="font-size:15px;font-weight:700;color:<?= ($daysLeft !== null && $daysLeft <= 7 && $daysLeft >= 0) ? '#f59e0b' : (($daysLeft !== null && $daysLeft < 0) ? '#ef4444' : 'var(--gray-800)') ?>;">
+              <?= $subEnd ? date('d/m/Y', strtotime($subEnd)) : '—' ?>
+            </div>
+            <?php if ($daysLeft !== null): ?>
+              <div style="font-size:11px;margin-top:2px;color:<?= $daysLeft < 0 ? '#ef4444' : ($daysLeft <= 7 ? '#f59e0b' : 'var(--gray-400)') ?>;">
+                <?php if ($daysLeft < 0): ?>
+                  Vencida há <?= abs($daysLeft) ?> dia<?= abs($daysLeft) !== 1 ? 's' : '' ?>
+                <?php elseif ($daysLeft === 0): ?>
+                  Vence hoje!
+                <?php else: ?>
+                  <?= $daysLeft ?> dia<?= $daysLeft !== 1 ? 's' : '' ?> restante<?= $daysLeft !== 1 ? 's' : '' ?>
+                <?php endif; ?>
+              </div>
+            <?php endif; ?>
+          </div>
+        </div>
+
+        <!-- Alerta de expiração -->
+        <?php if ($subStatus !== 'active'): ?>
+          <div style="background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:16px;display:flex;align-items:flex-start;gap:12px;">
+            <i class="fas fa-exclamation-triangle" style="color:#dc2626;margin-top:2px;"></i>
+            <div>
+              <div style="font-weight:600;color:#dc2626;margin-bottom:4px;">Assinatura <?= $stLabel ?></div>
+              <div style="font-size:13px;color:#b91c1c;">Entre em contato com o suporte para renovar ou reativar sua conta.</div>
+              <a href="mailto:suporte@sellsense.com.br" class="btn btn-sm" style="background:#dc2626;color:#fff;border:none;margin-top:10px;display:inline-flex;">
+                <i class="fas fa-envelope"></i> Contatar Suporte
+              </a>
+            </div>
+          </div>
+        <?php elseif ($daysLeft !== null && $daysLeft <= 7 && $daysLeft >= 0): ?>
+          <div style="background:#fffbeb;border:1px solid #fcd34d;border-radius:10px;padding:16px;display:flex;align-items:flex-start;gap:12px;">
+            <i class="fas fa-clock" style="color:#d97706;margin-top:2px;"></i>
+            <div>
+              <div style="font-weight:600;color:#92400e;margin-bottom:4px;">Assinatura próxima do vencimento</div>
+              <div style="font-size:13px;color:#78350f;">Sua assinatura vence em <?= $daysLeft ?> dia<?= $daysLeft !== 1 ? 's' : '' ?>. Renove para não perder o acesso.</div>
+              <a href="mailto:suporte@sellsense.com.br" class="btn btn-sm" style="background:#d97706;color:#fff;border:none;margin-top:10px;display:inline-flex;">
+                <i class="fas fa-envelope"></i> Renovar Assinatura
+              </a>
+            </div>
+          </div>
+        <?php else: ?>
+          <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:16px;display:flex;align-items:center;gap:12px;">
+            <i class="fas fa-check-circle" style="color:#16a34a;font-size:18px;"></i>
+            <div style="font-size:13px;color:#15803d;font-weight:500;">Sua assinatura está ativa e em dia.</div>
+          </div>
+        <?php endif; ?>
       </div>
     </div>
   </div>
@@ -188,6 +305,11 @@
 
         <?php if (!$blingIntegration || $blingIntegration['status'] !== 'active'): ?>
         <!-- Formulário de credenciais -->
+        <?php
+          // Callback URL dinâmica
+          $callbackUrl = ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http')
+                       . '://' . $_SERVER['HTTP_HOST'] . '/settings/bling/callback';
+        ?>
         <form method="POST" action="/settings/bling/save" id="blingForm">
           <input type="hidden" name="csrf_token" value="<?= $csrf ?>">
           <div class="form-group">
@@ -201,10 +323,15 @@
             <input type="password" name="client_secret" class="form-control" required placeholder="Seu Client Secret">
           </div>
           <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:12px;font-size:12px;color:#1d4ed8;margin-bottom:16px;">
-            <strong><i class="fas fa-info-circle"></i> Como obter:</strong>
-            Acesse <a href="https://developer.bling.com.br" target="_blank" style="color:#1d4ed8;">developer.bling.com.br</a>,
-            crie um aplicativo e configure o callback:
-            <br><code style="background:#dbeafe;padding:2px 6px;border-radius:4px;"><?= APP_URL ?>/settings/bling/callback</code>
+            <strong><i class="fas fa-info-circle"></i> URL de Callback para o Bling:</strong><br>
+            Configure esta URL no seu app Bling (<a href="https://developer.bling.com.br" target="_blank" style="color:#1d4ed8;">developer.bling.com.br</a>):
+            <br>
+            <div style="margin-top:6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <code id="callbackUrl" style="background:#dbeafe;padding:4px 8px;border-radius:4px;font-size:11px;word-break:break-all;"><?= htmlspecialchars($callbackUrl) ?></code>
+              <button type="button" onclick="copyCallback()" class="btn btn-sm" style="background:#dbeafe;color:#1d4ed8;border:1px solid #bfdbfe;padding:3px 10px;font-size:11px;">
+                <i class="fas fa-copy"></i> Copiar
+              </button>
+            </div>
           </div>
           <div style="display:flex;gap:10px;">
             <button type="submit" class="btn btn-secondary">
@@ -219,6 +346,17 @@
         </form>
         <?php else: ?>
         <!-- Se ativo, mostrar botão de reautorizar -->
+        <?php
+          $callbackUrl = ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http')
+                       . '://' . $_SERVER['HTTP_HOST'] . '/settings/bling/callback';
+        ?>
+        <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:12px;font-size:12px;color:#1d4ed8;margin-bottom:16px;">
+          <strong><i class="fas fa-info-circle"></i> URL de Callback:</strong><br>
+          <code id="callbackUrl" style="background:#dbeafe;padding:4px 8px;border-radius:4px;font-size:11px;word-break:break-all;display:inline-block;margin-top:4px;"><?= htmlspecialchars($callbackUrl) ?></code>
+          <button type="button" onclick="copyCallback()" class="btn btn-sm" style="background:#dbeafe;color:#1d4ed8;border:1px solid #bfdbfe;padding:3px 10px;font-size:11px;margin-top:4px;">
+            <i class="fas fa-copy"></i> Copiar
+          </button>
+        </div>
         <form method="POST" action="/settings/bling/save" id="blingForm">
           <input type="hidden" name="csrf_token" value="<?= $csrf ?>">
           <div class="form-group">
@@ -264,8 +402,19 @@ document.querySelectorAll('.settings-tab').forEach(tab => {
 });
 
 // Verificar hash para abrir tab correta
-if (location.hash === '#bling') {
-  document.querySelector('[data-tab="bling"]').click();
+const hashTab = location.hash.replace('#','');
+if (hashTab && document.querySelector('[data-tab="' + hashTab + '"]')) {
+  document.querySelector('[data-tab="' + hashTab + '"]').click();
+}
+
+// Auto-fechar alerta após 4 segundos
+const alertEl = document.getElementById('settingsAlert');
+if (alertEl) {
+  setTimeout(() => {
+    alertEl.style.transition = 'opacity .5s';
+    alertEl.style.opacity = '0';
+    setTimeout(() => alertEl.remove(), 500);
+  }, 4000);
 }
 
 function previewAvatar(input) {
@@ -300,5 +449,15 @@ function maskPhone(el) {
   else if (v.length > 6) v = v.replace(/^(\d{2})(\d{4,5})(\d{0,4})/,'($1) $2-$3');
   else if (v.length > 2) v = v.replace(/^(\d{2})(\d*)/,'($1) $2');
   el.value = v;
+}
+
+function copyCallback() {
+  const url = document.getElementById('callbackUrl').textContent.trim();
+  navigator.clipboard.writeText(url).then(() => {
+    const btn = event.target.closest('button');
+    const orig = btn.innerHTML;
+    btn.innerHTML = '<i class="fas fa-check"></i> Copiado!';
+    setTimeout(() => btn.innerHTML = orig, 2000);
+  });
 }
 </script>

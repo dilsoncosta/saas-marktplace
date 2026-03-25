@@ -72,11 +72,24 @@ class AdminController {
             ORDER BY c.created_at DESC
         ")->fetchAll(PDO::FETCH_ASSOC);
 
+        // Auto-expirar assinaturas vencidas pela data
+        foreach ($companies as &$c) {
+            if (($c['subscription_status'] ?? '') === 'active'
+                && !empty($c['subscription_end'])
+                && strtotime($c['subscription_end']) < strtotime(date('Y-m-d'))
+            ) {
+                $db->prepare("UPDATE companies SET subscription_status='expired', updated_at=CURRENT_TIMESTAMP WHERE id=:id")
+                   ->execute([':id' => $c['id']]);
+                $c['subscription_status'] = 'expired';
+            }
+        }
+        unset($c);
+
         $stats = [
-            'total'     => count($companies),
-            'active'    => count(array_filter($companies, fn($c) => $c['subscription_status'] === 'active')),
-            'trial'     => count(array_filter($companies, fn($c) => $c['subscription_type'] === 'trial')),
-            'expired'   => count(array_filter($companies, fn($c) => in_array($c['subscription_status'], ['expired','cancelled','suspended']))),
+            'total'   => count($companies),
+            'active'  => count(array_filter($companies, fn($c) => $c['subscription_status'] === 'active')),
+            'trial'   => count(array_filter($companies, fn($c) => $c['subscription_type'] === 'trial')),
+            'expired' => count(array_filter($companies, fn($c) => in_array($c['subscription_status'], ['expired','cancelled','suspended']))),
         ];
 
         $admin     = AuthMiddleware::getAdmin();
@@ -133,7 +146,7 @@ class AdminController {
             'email' => sanitize($_POST['email'] ?? ''),
         ];
         $this->companyModel->updateProfile($id, $data);
-        setFlash('success', 'Dados da empresa atualizados.');
+        setFlash('success', 'Dados da empresa atualizados com sucesso.');
         redirect('/admin/companies?id=' . $id);
     }
 
@@ -205,12 +218,150 @@ class AdminController {
         }
 
         if ($this->adminModel->emailExists($email)) {
-            setFlash('error', 'Email já cadastrado.');
+            setFlash('error', 'Este email já está cadastrado.');
             redirect('/admin/admins');
         }
 
         $this->adminModel->create(['name' => $name, 'email' => $email, 'password' => $password, 'role' => $role]);
-        setFlash('success', "Admin {$name} criado com sucesso! Email: {$email}");
+        setFlash('success', "Administrador \"{$name}\" criado com sucesso!");
         redirect('/admin/admins');
+    }
+
+    // ==========================================
+    // POST /admin/admins/delete — Remover admin
+    // ==========================================
+    public function deleteAdmin(): void {
+        AuthMiddleware::requireAdmin();
+        $token = sanitize($_POST['csrf_token'] ?? '');
+        if (!AuthMiddleware::verifyCsrf($token)) {
+            setFlash('error', 'Requisição inválida.');
+            redirect('/admin/admins');
+        }
+
+        $id      = (int)($_POST['admin_id'] ?? 0);
+        $current = AuthMiddleware::getAdmin();
+
+        if ($id === (int)($current['id'] ?? 0)) {
+            setFlash('error', 'Você não pode remover sua própria conta.');
+            redirect('/admin/admins');
+        }
+
+        $db = Database::getInstance();
+        $db->prepare("DELETE FROM admins WHERE id = :id")->execute([':id' => $id]);
+        setFlash('success', 'Administrador removido com sucesso.');
+        redirect('/admin/admins');
+    }
+
+    // ==========================================
+    // GET /admin/profile — Perfil do admin logado
+    // ==========================================
+    public function profileForm(): void {
+        AuthMiddleware::requireAdmin();
+        $adminData = AuthMiddleware::getAdmin();
+        // Buscar dados completos do banco
+        $db    = Database::getInstance();
+        $stmt  = $db->prepare("SELECT * FROM admins WHERE id = :id LIMIT 1");
+        $stmt->execute([':id' => $adminData['id']]);
+        $adminFull = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        $csrf      = AuthMiddleware::csrf();
+        $admin     = $adminData;
+        $success   = getFlash('success');
+        $error     = getFlash('error');
+        $pageTitle = 'Meu Perfil';
+        render('admin/profile', compact('adminFull', 'csrf', 'admin', 'success', 'error', 'pageTitle'));
+    }
+
+    // ==========================================
+    // POST /admin/profile/update — Salvar perfil do admin
+    // ==========================================
+    public function updateProfile(): void {
+        AuthMiddleware::requireAdmin();
+        $token = sanitize($_POST['csrf_token'] ?? '');
+        if (!AuthMiddleware::verifyCsrf($token)) {
+            setFlash('error', 'Requisição inválida.');
+            redirect('/admin/profile');
+        }
+
+        $adminData = AuthMiddleware::getAdmin();
+        $id        = (int)($adminData['id'] ?? 0);
+        $name      = sanitize($_POST['name']  ?? '');
+        $email     = sanitize($_POST['email'] ?? '');
+
+        if (empty($name) || empty($email)) {
+            setFlash('error', 'Nome e email são obrigatórios.');
+            redirect('/admin/profile');
+        }
+
+        // Verificar email duplicado (excluindo o próprio)
+        $db   = Database::getInstance();
+        $chk  = $db->prepare("SELECT id FROM admins WHERE email = :email AND id != :id LIMIT 1");
+        $chk->execute([':email' => $email, ':id' => $id]);
+        if ($chk->fetch()) {
+            setFlash('error', 'Este email já está em uso por outro administrador.');
+            redirect('/admin/profile');
+        }
+
+        $db->prepare("UPDATE admins SET name=:name, email=:email, updated_at=CURRENT_TIMESTAMP WHERE id=:id")
+           ->execute([':name' => $name, ':email' => $email, ':id' => $id]);
+
+        // Atualizar sessão
+        $session       = AuthMiddleware::getAdmin();
+        $session['name']  = $name;
+        $session['email'] = $email;
+        $_SESSION['admin'] = $session;
+
+        setFlash('success', 'Perfil atualizado com sucesso!');
+        redirect('/admin/profile');
+    }
+
+    // ==========================================
+    // POST /admin/profile/password — Alterar senha do admin
+    // ==========================================
+    public function updateAdminPassword(): void {
+        AuthMiddleware::requireAdmin();
+        $token = sanitize($_POST['csrf_token'] ?? '');
+        if (!AuthMiddleware::verifyCsrf($token)) {
+            setFlash('error', 'Requisição inválida.');
+            redirect('/admin/profile');
+        }
+
+        $adminData = AuthMiddleware::getAdmin();
+        $id        = (int)($adminData['id'] ?? 0);
+        $current   = $_POST['current_password'] ?? '';
+        $newPwd    = $_POST['new_password'] ?? '';
+        $confirm   = $_POST['confirm_password'] ?? '';
+
+        if (empty($current) || empty($newPwd) || empty($confirm)) {
+            setFlash('error', 'Preencha todos os campos de senha.');
+            redirect('/admin/profile');
+        }
+
+        $db   = Database::getInstance();
+        $stmt = $db->prepare("SELECT password FROM admins WHERE id = :id LIMIT 1");
+        $stmt->execute([':id' => $id]);
+        $row  = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        if (!$row || !password_verify($current, $row['password'])) {
+            setFlash('error', 'Senha atual incorreta.');
+            redirect('/admin/profile');
+        }
+
+        if (strlen($newPwd) < 8) {
+            setFlash('error', 'A nova senha deve ter no mínimo 8 caracteres.');
+            redirect('/admin/profile');
+        }
+
+        if ($newPwd !== $confirm) {
+            setFlash('error', 'As senhas não conferem.');
+            redirect('/admin/profile');
+        }
+
+        $hash = password_hash($newPwd, PASSWORD_BCRYPT, ['cost' => 12]);
+        $db->prepare("UPDATE admins SET password=:pwd, updated_at=CURRENT_TIMESTAMP WHERE id=:id")
+           ->execute([':pwd' => $hash, ':id' => $id]);
+
+        setFlash('success', 'Senha alterada com sucesso!');
+        redirect('/admin/profile');
     }
 }
