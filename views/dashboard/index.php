@@ -166,7 +166,7 @@ $pageSubtitle = 'Visão geral das suas vendas em tempo real';
             <tr>
               <td>
                 <div style="font-weight:600;font-size:0.8rem"><?= htmlspecialchars($o['order_number']) ?></div>
-                <div style="font-size:0.72rem;color:var(--gray-400)"><?= date('d/m H:i', strtotime($o['order_date'])) ?></div>
+                <div style="font-size:0.72rem;color:var(--gray-400)"><?= date('d/m H:i', strtotime(($o['created_at'] ?? $o['order_date']) . (strlen($o['created_at'] ?? '') > 10 ? ' UTC' : ''))) ?></div>
               </td>
               <td><?= marketplaceBadge($o['marketplace']) ?></td>
               <td class="text-right" style="font-weight:700"><?= formatMoney((float)$o['total_amount']) ?></td>

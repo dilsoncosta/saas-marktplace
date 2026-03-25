@@ -386,10 +386,10 @@ class OrderModel extends BaseModel {
 
     public function getRecentOrders(int $limit = 5): array {
         $sql = "
-            SELECT id, order_number, customer_name, marketplace, status, total_amount, order_date
+            SELECT id, order_number, customer_name, marketplace, status, total_amount, order_date, created_at
             FROM orders
             WHERE tenant_id = :tid
-            ORDER BY order_date DESC, id DESC
+            ORDER BY created_at DESC, id DESC
             LIMIT :limit
         ";
         return $this->query($sql, [':tid' => $this->tenantId, ':limit' => $limit]);
