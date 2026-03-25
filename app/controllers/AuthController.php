@@ -1,6 +1,6 @@
 <?php
 // ============================================
-// Controller: Auth (login, cadastro, logout)
+// Controller: Auth — v2 (cadastro completo)
 // ============================================
 
 class AuthController {
@@ -11,16 +11,20 @@ class AuthController {
         $this->companyModel = new CompanyModel();
     }
 
+    // ==========================================
     // GET /login
+    // ==========================================
     public function loginForm(): void {
         AuthMiddleware::requireGuest();
-        $csrf = AuthMiddleware::csrf();
-        $error = $_SESSION['auth_error'] ?? null;
-        unset($_SESSION['auth_error']);
-        render('auth/login', compact('csrf', 'error'));
+        $csrf    = AuthMiddleware::csrf();
+        $error   = getFlash('error');
+        $success = getFlash('success');
+        render('auth/login', compact('csrf', 'error', 'success'));
     }
 
+    // ==========================================
     // POST /login
+    // ==========================================
     public function login(): void {
         AuthMiddleware::requireGuest();
 
@@ -55,15 +59,21 @@ class AuthController {
         redirect('/dashboard');
     }
 
+    // ==========================================
     // GET /register
+    // ==========================================
     public function registerForm(): void {
         AuthMiddleware::requireGuest();
         $csrf  = AuthMiddleware::csrf();
         $error = getFlash('error');
-        render('auth/register', compact('csrf', 'error'));
+        $old   = $_SESSION['register_old'] ?? [];
+        unset($_SESSION['register_old']);
+        render('auth/register', compact('csrf', 'error', 'old'));
     }
 
+    // ==========================================
     // POST /register
+    // ==========================================
     public function register(): void {
         AuthMiddleware::requireGuest();
 
@@ -73,14 +83,18 @@ class AuthController {
             redirect('/register');
         }
 
-        $name     = sanitize($_POST['name'] ?? '');
-        $cnpj     = sanitize($_POST['cnpj'] ?? '');
-        $email    = sanitize($_POST['email'] ?? '');
-        $password = $_POST['password'] ?? '';
-        $confirm  = $_POST['password_confirm'] ?? '';
+        $name     = sanitize($_POST['name']             ?? '');
+        $cnpj     = sanitize($_POST['cnpj']             ?? '');
+        $phone    = sanitize($_POST['phone']            ?? '');
+        $email    = sanitize($_POST['email']            ?? '');
+        $password = $_POST['password']                  ?? '';
+        $confirm  = $_POST['password_confirm']          ?? '';
+
+        // Guardar dados para repopular form em caso de erro
+        $_SESSION['register_old'] = compact('name','cnpj','phone','email');
 
         // Validações
-        if (empty($name) || empty($email) || empty($password)) {
+        if (empty($name) || empty($email) || empty($password) || empty($phone)) {
             setFlash('error', 'Preencha todos os campos obrigatórios.');
             redirect('/register');
         }
@@ -100,8 +114,22 @@ class AuthController {
             redirect('/register');
         }
 
+        // Validar CNPJ se informado
+        if (!empty($cnpj)) {
+            $cnpjClean = preg_replace('/\D/', '', $cnpj);
+            if (strlen($cnpjClean) !== 14) {
+                setFlash('error', 'CNPJ inválido. Digite os 14 dígitos.');
+                redirect('/register');
+            }
+            if ($this->companyModel->cnpjExists($cnpj)) {
+                setFlash('error', 'Este CNPJ já está cadastrado.');
+                redirect('/register');
+            }
+        }
+
+        // Verificar email duplicado
         if ($this->companyModel->emailExists($email)) {
-            setFlash('error', 'Este email já está cadastrado.');
+            setFlash('error', 'Este email já está cadastrado. Faça login ou recupere sua senha.');
             redirect('/register');
         }
 
@@ -109,18 +137,16 @@ class AuthController {
             $id = $this->companyModel->create([
                 'name'     => $name,
                 'cnpj'     => $cnpj ?: null,
+                'phone'    => $phone,
                 'email'    => $email,
                 'password' => $password,
-                'plan'     => 'free',
             ]);
 
             $company = $this->companyModel->findById($id);
             AuthMiddleware::login($company);
+            unset($_SESSION['register_old']);
 
-            // Criar dados demo para novo usuário
-            $seeder = new DemoSeeder($id);
-            $seeder->seed();
-
+            setFlash('success', 'Conta criada com sucesso! Bem-vindo ao SellSense.');
             redirect('/dashboard');
         } catch (Exception $e) {
             setFlash('error', 'Erro ao criar conta. Tente novamente.');
@@ -128,31 +154,44 @@ class AuthController {
         }
     }
 
+    // ==========================================
     // GET /logout
+    // ==========================================
     public function logout(): void {
         AuthMiddleware::logout();
         redirect('/login');
     }
 
+    // ==========================================
     // GET /forgot-password
+    // ==========================================
     public function forgotForm(): void {
         AuthMiddleware::requireGuest();
-        $csrf  = AuthMiddleware::csrf();
-        $error = getFlash('error');
+        $csrf    = AuthMiddleware::csrf();
+        $error   = getFlash('error');
         $success = getFlash('success');
         render('auth/forgot', compact('csrf', 'error', 'success'));
     }
 
+    // ==========================================
     // POST /forgot-password
+    // ==========================================
     public function forgot(): void {
-        $email = sanitize($_POST['email'] ?? '');
+        $token = sanitize($_POST['csrf_token'] ?? '');
+        if (!AuthMiddleware::verifyCsrf($token)) {
+            setFlash('error', 'Requisição inválida.');
+            redirect('/forgot-password');
+        }
+
+        $email   = sanitize($_POST['email'] ?? '');
         $company = $this->companyModel->findByEmail($email);
 
         if ($company) {
-            $token = bin2hex(random_bytes(32));
-            $this->companyModel->setResetToken($company['id'], $token);
-            // Em produção: enviar email com link
-            setFlash('success', "Link de redefinição enviado para {$email}. (Demo: /reset-password?token={$token})");
+            $resetToken = bin2hex(random_bytes(32));
+            $this->companyModel->setResetToken($company['id'], $resetToken);
+            $link = APP_URL . '/reset-password?token=' . $resetToken;
+            // Em produção: enviar email real
+            setFlash('success', "Link de redefinição enviado para {$email}. <br><small style='opacity:0.7'>Demo: <a href='{$link}'>{$link}</a></small>");
         } else {
             setFlash('success', 'Se o email existir, você receberá as instruções.');
         }
@@ -160,7 +199,9 @@ class AuthController {
         redirect('/forgot-password');
     }
 
+    // ==========================================
     // GET /reset-password
+    // ==========================================
     public function resetForm(): void {
         $token   = sanitize($_GET['token'] ?? '');
         $company = $this->companyModel->findByResetToken($token);
@@ -174,11 +215,13 @@ class AuthController {
         render('auth/reset', compact('csrf', 'token'));
     }
 
+    // ==========================================
     // POST /reset-password
+    // ==========================================
     public function reset(): void {
-        $token    = sanitize($_POST['token'] ?? '');
-        $password = $_POST['password'] ?? '';
-        $confirm  = $_POST['password_confirm'] ?? '';
+        $token    = sanitize($_POST['token']            ?? '');
+        $password = $_POST['password']                  ?? '';
+        $confirm  = $_POST['password_confirm']          ?? '';
 
         $company = $this->companyModel->findByResetToken($token);
         if (!$company) {

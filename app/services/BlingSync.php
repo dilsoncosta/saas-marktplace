@@ -175,9 +175,19 @@ class BlingSync {
         $logId = $this->bling->startSyncLog('orders');
         $stats = ['processed' => 0, 'created' => 0, 'updated' => 0, 'skipped' => 0];
 
-        // Se não informou data, pega últimos 30 dias
+        // Lógica de datas:
+        // - Se nunca sincronizou: busca do dia atual até 2 meses atrás
+        // - Se já sincronizou antes: busca apenas últimos 3 dias
+        // - Se data manual informada: usa ela
         if (!$dataInicio) {
-            $dataInicio = date('Y-m-d', strtotime('-30 days'));
+            $integration = $this->bling->getIntegration();
+            if (empty($integration['last_sync_orders'])) {
+                // Primeira sincronização: 2 meses atrás
+                $dataInicio = date('Y-m-d', strtotime('-60 days'));
+            } else {
+                // Sincronizações seguintes: últimos 3 dias (com margem de segurança)
+                $dataInicio = date('Y-m-d', strtotime('-3 days'));
+            }
         }
         $dataFim = date('Y-m-d');
 

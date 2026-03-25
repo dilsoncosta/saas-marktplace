@@ -36,6 +36,18 @@ class AuthMiddleware {
         return isset($_SESSION['company_id']) && isset($_SESSION['tenant_id']);
     }
 
+    public static function isAdmin(): bool {
+        return isset($_SESSION['admin_id']);
+    }
+
+    public static function requireAdmin(): void {
+        self::init();
+        if (!self::isAdmin()) {
+            header('Location: /admin/login');
+            exit;
+        }
+    }
+
     public static function getTenantId(): int {
         return (int)($_SESSION['tenant_id'] ?? 0);
     }
@@ -44,17 +56,59 @@ class AuthMiddleware {
         return $_SESSION['company'] ?? [];
     }
 
+    public static function getAdmin(): array {
+        return $_SESSION['admin'] ?? [];
+    }
+
     public static function login(array $company): void {
         self::init();
         session_regenerate_id(true);
         $_SESSION['company_id']    = $company['id'];
         $_SESSION['tenant_id']     = $company['id'];
         $_SESSION['company']       = [
-            'id'     => $company['id'],
-            'name'   => $company['name'],
-            'email'  => $company['email'],
-            'plan'   => $company['plan'],
-            'status' => $company['status'],
+            'id'                  => $company['id'],
+            'name'                => $company['name'],
+            'email'               => $company['email'],
+            'phone'               => $company['phone'] ?? '',
+            'cnpj'                => $company['cnpj'] ?? '',
+            'plan'                => $company['plan'] ?? 'free',
+            'status'              => $company['status'],
+            'avatar_path'         => $company['avatar_path'] ?? '',
+            'subscription_status' => $company['subscription_status'] ?? 'active',
+            'subscription_end'    => $company['subscription_end'] ?? '',
+            'subscription_type'   => $company['subscription_type'] ?? 'trial',
+            'subscription_period' => $company['subscription_period'] ?? 'monthly',
+        ];
+        $_SESSION['last_activity'] = time();
+    }
+
+    public static function refreshCompany(array $company): void {
+        if (!isset($_SESSION['company'])) return;
+        $_SESSION['company'] = [
+            'id'                  => $company['id'],
+            'name'                => $company['name'],
+            'email'               => $company['email'],
+            'phone'               => $company['phone'] ?? '',
+            'cnpj'                => $company['cnpj'] ?? '',
+            'plan'                => $company['plan'] ?? 'free',
+            'status'              => $company['status'],
+            'avatar_path'         => $company['avatar_path'] ?? '',
+            'subscription_status' => $company['subscription_status'] ?? 'active',
+            'subscription_end'    => $company['subscription_end'] ?? '',
+            'subscription_type'   => $company['subscription_type'] ?? 'trial',
+            'subscription_period' => $company['subscription_period'] ?? 'monthly',
+        ];
+    }
+
+    public static function loginAdmin(array $admin): void {
+        self::init();
+        session_regenerate_id(true);
+        $_SESSION['admin_id'] = $admin['id'];
+        $_SESSION['admin']    = [
+            'id'    => $admin['id'],
+            'name'  => $admin['name'],
+            'email' => $admin['email'],
+            'role'  => $admin['role'] ?? 'admin',
         ];
         $_SESSION['last_activity'] = time();
     }

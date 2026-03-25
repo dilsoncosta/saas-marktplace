@@ -22,10 +22,16 @@ function render(string $view, array $data = []): void {
         return ob_get_clean();
     };
 
-    // Se for view de auth, usar layout simples
+    // Escolher layout baseado no prefixo da view
     if (str_starts_with($view, 'auth/')) {
         $pageContent = $content();
         include __DIR__ . '/../../views/layouts/auth.php';
+    } elseif ($view === 'admin/login') {
+        // Login admin tem HTML próprio
+        $content();
+    } elseif (str_starts_with($view, 'admin/')) {
+        $pageContent = $content();
+        include __DIR__ . '/../../views/layouts/admin.php';
     } else {
         $pageContent = $content();
         include __DIR__ . '/../../views/layouts/main.php';

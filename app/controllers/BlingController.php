@@ -8,39 +8,34 @@ class BlingController {
 
     private BlingService $blingService;
     private int $tenantId;
+    private string $returnUrl;
 
     public function __construct() {
         AuthMiddleware::require();
         $this->tenantId     = AuthMiddleware::getTenantId();
         $this->blingService = new BlingService($this->tenantId);
+
+        // Detectar qual URL de retorno usar
+        $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
+        $this->returnUrl = str_starts_with($path, '/settings') ? '/settings#bling' : '/integrations/bling';
     }
 
     // ==========================================
-    // GET /integrations/bling
-    // Página de configuração da integração
+    // GET /integrations/bling (legado)
     // ==========================================
     public function index(): void {
-        $company     = AuthMiddleware::getCompany();
-        $csrf        = AuthMiddleware::csrf();
-        $integration = $this->blingService->getIntegration();
-        $logs        = $integration ? $this->blingService->getSyncLogs(10) : [];
-        $error       = getFlash('error');
-        $success     = getFlash('success');
-
-        render('integrations/bling', compact(
-            'company', 'csrf', 'integration', 'logs', 'error', 'success'
-        ));
+        redirect('/settings#bling');
     }
 
     // ==========================================
-    // POST /integrations/bling/save
+    // POST .../bling/save
     // Salva Client ID e Client Secret
     // ==========================================
     public function saveCredentials(): void {
         $csrf = sanitize($_POST['csrf_token'] ?? '');
         if (!AuthMiddleware::verifyCsrf($csrf)) {
             setFlash('error', 'Token de segurança inválido.');
-            redirect('/integrations/bling');
+            redirect($this->returnUrl);
         }
 
         $clientId     = sanitize($_POST['client_id']     ?? '');
@@ -48,32 +43,30 @@ class BlingController {
 
         if (empty($clientId) || empty($clientSecret)) {
             setFlash('error', 'Client ID e Client Secret são obrigatórios.');
-            redirect('/integrations/bling');
+            redirect($this->returnUrl);
         }
 
         $this->blingService->saveCredentials($clientId, $clientSecret);
         setFlash('success', 'Credenciais salvas! Agora clique em "Conectar ao Bling" para autorizar o acesso.');
-        redirect('/integrations/bling');
+        redirect($this->returnUrl);
     }
 
     // ==========================================
-    // GET /integrations/bling/connect
-    // Redireciona para página de autorização do Bling
+    // GET .../bling/connect
     // ==========================================
     public function connect(): void {
         if (!$this->blingService->getIntegration()) {
             setFlash('error', 'Configure as credenciais antes de conectar.');
-            redirect('/integrations/bling');
+            redirect($this->returnUrl);
         }
 
-        // Gerar state anti-CSRF (incluindo tenant_id)
         $state = base64_encode(json_encode([
-            'tenant_id' => $this->tenantId,
-            'token'     => bin2hex(random_bytes(16)),
-            'ts'        => time(),
+            'tenant_id'  => $this->tenantId,
+            'token'      => bin2hex(random_bytes(16)),
+            'ts'         => time(),
+            'return_url' => $this->returnUrl,
         ]));
 
-        // Salvar state na sessão para validação no callback
         $_SESSION['bling_oauth_state'] = $state;
 
         try {
@@ -82,45 +75,40 @@ class BlingController {
             exit;
         } catch (Exception $e) {
             setFlash('error', 'Erro ao iniciar conexão: ' . $e->getMessage());
-            redirect('/integrations/bling');
+            redirect($this->returnUrl);
         }
     }
 
     // ==========================================
-    // GET /integrations/bling/callback
-    // Recebe o authorization_code do Bling
+    // GET .../bling/callback
     // ==========================================
     public function callback(): void {
         $code  = sanitize($_GET['code']  ?? '');
         $state = $_GET['state'] ?? '';
         $error = sanitize($_GET['error'] ?? '');
 
-        // Usuário recusou a autorização
         if ($error || empty($code)) {
             $desc = sanitize($_GET['error_description'] ?? 'Autorização negada.');
             setFlash('error', "Conexão negada pelo Bling: $desc");
-            redirect('/integrations/bling');
+            redirect('/settings#bling');
         }
 
-        // Validar state
         $savedState = $_SESSION['bling_oauth_state'] ?? '';
         if (empty($savedState) || $state !== $savedState) {
             setFlash('error', 'State OAuth inválido. Possível ataque CSRF. Tente novamente.');
-            redirect('/integrations/bling');
+            redirect('/settings#bling');
         }
         unset($_SESSION['bling_oauth_state']);
 
-        // Validar que state pertence ao tenant correto
         $stateData = json_decode(base64_decode($state), true);
         if (empty($stateData) || (int)($stateData['tenant_id'] ?? 0) !== $this->tenantId) {
             setFlash('error', 'State inválido para este tenant.');
-            redirect('/integrations/bling');
+            redirect('/settings#bling');
         }
 
-        // Verificar expiração do state (10 min)
         if (time() - (int)($stateData['ts'] ?? 0) > 600) {
             setFlash('error', 'Link de autorização expirado. Tente novamente.');
-            redirect('/integrations/bling');
+            redirect('/settings#bling');
         }
 
         try {
@@ -130,12 +118,12 @@ class BlingController {
             setFlash('error', 'Erro ao obter token: ' . $e->getMessage());
         }
 
-        redirect('/integrations/bling');
+        $retUrl = $stateData['return_url'] ?? '/settings#bling';
+        redirect($retUrl);
     }
 
     // ==========================================
-    // POST /integrations/bling/disconnect
-    // Desconecta a integração
+    // POST .../bling/disconnect
     // ==========================================
     public function disconnect(): void {
         $csrf = sanitize($_POST['csrf_token'] ?? '');
@@ -145,12 +133,11 @@ class BlingController {
 
         $this->blingService->disconnect();
         setFlash('success', 'Integração com o Bling desconectada.');
-        redirect('/integrations/bling');
+        redirect($this->returnUrl);
     }
 
     // ==========================================
-    // POST /integrations/bling/sync
-    // Sincronização manual (pedidos + produtos)
+    // POST /integrations/bling/sync (API AJAX)
     // ==========================================
     public function sync(): void {
         $csrf = sanitize($_POST['csrf_token'] ?? '');
@@ -162,8 +149,8 @@ class BlingController {
             jsonResponse(['error' => 'Bling não está conectado.'], 422);
         }
 
-        $type       = sanitize($_POST['type'] ?? 'full');     // 'orders', 'products', 'full'
-        $dataInicio = sanitize($_POST['data_inicio'] ?? '');   // opcional
+        $type       = sanitize($_POST['type'] ?? 'full');
+        $dataInicio = sanitize($_POST['data_inicio'] ?? '');
 
         try {
             $syncer  = new BlingSync($this->tenantId);
@@ -192,26 +179,23 @@ class BlingController {
     }
 
     // ==========================================
-    // POST /integrations/bling/sync-orders-only
-    // Sync apenas de pedidos (via form tradicional)
+    // POST .../bling/sync-orders (form)
     // ==========================================
     public function syncOrdersForm(): void {
         $csrf = sanitize($_POST['csrf_token'] ?? '');
         if (!AuthMiddleware::verifyCsrf($csrf)) {
             setFlash('error', 'Token inválido.');
-            redirect('/integrations/bling');
+            redirect($this->returnUrl);
         }
 
         if (!$this->blingService->isConnected()) {
             setFlash('error', 'Bling não está conectado.');
-            redirect('/integrations/bling');
+            redirect($this->returnUrl);
         }
 
-        $dataInicio = sanitize($_POST['data_inicio'] ?? date('Y-m-d', strtotime('-30 days')));
-
         try {
-            $syncer  = new BlingSync($this->tenantId);
-            $stats   = $syncer->syncOrders($dataInicio);
+            $syncer = new BlingSync($this->tenantId);
+            $stats  = $syncer->syncOrders();
 
             setFlash('success', sprintf(
                 '✅ Pedidos sincronizados: %d processados, %d criados, %d atualizados.',
@@ -223,22 +207,22 @@ class BlingController {
             setFlash('error', '❌ Erro na sincronização: ' . $e->getMessage());
         }
 
-        redirect('/integrations/bling');
+        redirect($this->returnUrl);
     }
 
     // ==========================================
-    // POST /integrations/bling/sync-products-only
+    // POST .../bling/sync-products (form)
     // ==========================================
     public function syncProductsForm(): void {
         $csrf = sanitize($_POST['csrf_token'] ?? '');
         if (!AuthMiddleware::verifyCsrf($csrf)) {
             setFlash('error', 'Token inválido.');
-            redirect('/integrations/bling');
+            redirect($this->returnUrl);
         }
 
         if (!$this->blingService->isConnected()) {
             setFlash('error', 'Bling não está conectado.');
-            redirect('/integrations/bling');
+            redirect($this->returnUrl);
         }
 
         try {
@@ -255,11 +239,11 @@ class BlingController {
             setFlash('error', '❌ Erro na sincronização: ' . $e->getMessage());
         }
 
-        redirect('/integrations/bling');
+        redirect($this->returnUrl);
     }
 
     // ==========================================
-    // GET /integrations/bling/status (API JSON)
+    // GET .../bling/status (API JSON)
     // ==========================================
     public function status(): void {
         $integration = $this->blingService->getIntegration();
@@ -269,21 +253,20 @@ class BlingController {
         }
 
         jsonResponse([
-            'connected'          => $this->blingService->isConnected(),
-            'status'             => $integration['status'],
-            'last_sync_at'       => $integration['last_sync_at'],
-            'last_sync_orders'   => $integration['last_sync_orders'],
-            'last_sync_products' => $integration['last_sync_products'],
-            'sync_orders_total'  => $integration['sync_orders_total'],
-            'sync_products_total'=> $integration['sync_products_total'],
-            'error_message'      => $integration['error_message'],
+            'connected'           => $this->blingService->isConnected(),
+            'status'              => $integration['status'],
+            'last_sync_at'        => $integration['last_sync_at'],
+            'last_sync_orders'    => $integration['last_sync_orders'],
+            'last_sync_products'  => $integration['last_sync_products'],
+            'sync_orders_total'   => $integration['sync_orders_total'],
+            'sync_products_total' => $integration['sync_products_total'],
+            'error_message'       => $integration['error_message'],
         ]);
     }
 
     // ==========================================
     // Helpers
     // ==========================================
-
     private function buildSyncSummary(array $results): string {
         $parts = [];
         if (isset($results['products'])) {

@@ -19,9 +19,9 @@ ob_start();
     <p class="page-subtitle">Gerencie seu catálogo de produtos</p>
   </div>
   <div class="page-actions">
-    <button class="btn btn-primary" onclick="openModal('modal-create')">
-      <i class="fas fa-plus"></i> Novo Produto
-    </button>
+    <a href="/settings#bling" class="btn btn-secondary">
+      <i class="fas fa-plug"></i> Importar do Bling
+    </a>
   </div>
 </div>
 
@@ -76,7 +76,7 @@ ob_start();
   </div>
   <div style="display:flex;align-items:center;gap:8px;">
     <span id="filter-count" style="font-size:12px;color:var(--gray-500)"></span>
-    <a href="/integrations/bling" class="btn btn-sm btn-outline">
+    <a href="/settings#bling" class="btn btn-sm btn-outline">
       <i class="fas fa-sync-alt"></i> Importar do Bling
     </a>
   </div>
@@ -93,7 +93,7 @@ ob_start();
         <button class="btn btn-primary" onclick="openModal('modal-create')">
           <i class="fas fa-plus"></i> Novo Produto
         </button>
-        <a href="/integrations/bling" class="btn btn-outline">
+        <a href="/settings#bling" class="btn btn-outline">
           <i class="fas fa-sync-alt"></i> Importar do Bling
         </a>
       </div>
