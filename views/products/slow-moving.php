@@ -91,5 +91,6 @@ $pageSubtitle = 'Produtos com estoque e sem vendas no período — capital imobi
         </tfoot>
       </table>
     </div>
+    <?= paginationHtml($page, $totalPages, $total, '/products/slow', ['days' => $days]) ?>
   <?php endif; ?>
 </div>

@@ -130,6 +130,9 @@
       </a>
 
       <div class="nav-section">Gestão</div>
+      <a href="/orders" class="nav-item <?= isActive('/orders') ?>">
+        <i class="fas fa-shopping-cart nav-icon"></i> Pedidos
+      </a>
       <a href="/products" class="nav-item <?= isActive('/products', true) ?>">
         <i class="fas fa-box nav-icon"></i> Produtos
       </a>

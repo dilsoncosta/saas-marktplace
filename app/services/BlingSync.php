@@ -115,7 +115,16 @@ class BlingSync {
             $stock = (int)$bp['estoque']['saldo'];
         }
 
-        $category = $bp['categoria']['descricao'] ?? '';
+        // Bling v3 pode retornar categoria como objeto {id, descricao} ou string
+        if (!empty($bp['categoria'])) {
+            if (is_array($bp['categoria'])) {
+                $category = $bp['categoria']['descricao'] ?? $bp['categoria']['nome'] ?? '';
+            } else {
+                $category = (string)$bp['categoria'];
+            }
+        } else {
+            $category = '';
+        }
         $status   = isset($bp['situacao']) && $bp['situacao'] === 'I' ? 'inactive' : 'active';
 
         // Verificar se já existe pelo SKU

@@ -48,6 +48,16 @@ $pageSubtitle = 'Análise de margem e lucro por produto no período selecionado'
   </div>
 </div>
 
+<!-- Aviso modo fallback (sem order_items) -->
+<?php if (!empty($isFallback)): ?>
+<div class="alert" style="background:#fef9c3;color:#854d0e;border:1px solid #fde047;margin-bottom:16px;border-radius:8px;padding:12px 16px;">
+  <i class="fas fa-info-circle"></i>
+  <strong>Dados de catálogo:</strong> Os itens dos pedidos ainda não foram importados do Bling. 
+  Os valores abaixo mostram a <strong>margem potencial</strong> com base no estoque e preços cadastrados. 
+  <a href="/settings#bling" style="color:#854d0e;text-decoration:underline;">Sincronize o Bling</a> para ver dados reais de vendas.
+</div>
+<?php endif; ?>
+
 <!-- ALERTAS DE MARGEM NEGATIVA -->
 <?php if (!empty($negMargin)): ?>
 <div class="alert alert-error mb-16">
@@ -59,7 +69,12 @@ $pageSubtitle = 'Análise de margem e lucro por produto no período selecionado'
 
 <!-- TABELA DE LUCRATIVIDADE -->
 <div class="card">
-  <div class="card-title">Detalhamento por produto</div>
+  <div style="padding:16px 20px;border-bottom:1px solid var(--gray-100);display:flex;justify-content:space-between;align-items:center;">
+    <span class="card-title" style="margin:0;">
+      <?= !empty($isFallback) ? 'Análise por catálogo (sem dados de venda)' : 'Detalhamento por produto' ?>
+    </span>
+    <span style="font-size:12px;color:var(--gray-400);"><?= count($products) ?> produtos</span>
+  </div>
   <?php if (empty($products)): ?>
     <div class="empty-state"><p>Nenhum dado no período</p></div>
   <?php else: ?>
@@ -128,5 +143,6 @@ $pageSubtitle = 'Análise de margem e lucro por produto no período selecionado'
         </tfoot>
       </table>
     </div>
+    <?= paginationHtml($page, $totalPages, $total, '/profitability', ['period' => $period]) ?>
   <?php endif; ?>
 </div>

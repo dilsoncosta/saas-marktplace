@@ -11,40 +11,141 @@ class OrderModel extends BaseModel {
     }
 
     // ==========================================
-    // Dashboard - Resumo de Vendas
+    // Listagem paginada com filtros
     // ==========================================
+    public function getOrders(
+        int    $page       = 1,
+        int    $perPage    = 50,
+        string $search     = '',
+        string $status     = '',
+        string $marketplace = '',
+        string $startDate  = '',
+        string $endDate    = ''
+    ): array {
+        $offset = ($page - 1) * $perPage;
+        $where  = ['o.tenant_id = :tenant_id'];
+        $params = [':tenant_id' => $this->tenantId];
 
-    public function getSummary(string $startDate, string $endDate): array {
+        if ($search !== '') {
+            $where[]           = "(o.order_number LIKE :search OR o.customer_name LIKE :search)";
+            $params[':search'] = "%$search%";
+        }
+        if ($status !== '') {
+            $where[]           = "o.status = :status";
+            $params[':status'] = $status;
+        }
+        if ($marketplace !== '') {
+            $where[]               = "o.marketplace = :marketplace";
+            $params[':marketplace'] = $marketplace;
+        }
+        if ($startDate !== '') {
+            $where[]              = "date(o.order_date) >= :start";
+            $params[':start']     = $startDate;
+        }
+        if ($endDate !== '') {
+            $where[]             = "date(o.order_date) <= :end";
+            $params[':end']      = $endDate;
+        }
+
+        $whereSQL = implode(' AND ', $where);
+
         $sql = "
             SELECT 
-                COUNT(*) as total_orders,
-                COALESCE(SUM(total_amount), 0) as total_revenue,
-                COALESCE(SUM(fee_amount), 0) as total_fees,
-                COALESCE(SUM(net_amount), 0) as net_revenue,
-                COALESCE(AVG(total_amount), 0) as avg_ticket,
-                COALESCE(SUM(total_amount) / NULLIF(COUNT(DISTINCT date(order_date)), 0), 0) as avg_daily_revenue
+                o.*,
+                COALESCE(cnt.items_count, 0) as items_count
+            FROM orders o
+            LEFT JOIN (
+                SELECT order_id, COUNT(*) as items_count
+                FROM order_items
+                WHERE tenant_id = :tenant_id2
+                GROUP BY order_id
+            ) cnt ON cnt.order_id = o.id
+            WHERE $whereSQL
+            ORDER BY o.order_date DESC, o.id DESC
+            LIMIT :limit OFFSET :offset
+        ";
+        $params[':tenant_id2'] = $this->tenantId;
+        $params[':limit']      = $perPage;
+        $params[':offset']     = $offset;
+
+        return $this->query($sql, $params);
+    }
+
+    // Total de pedidos com filtros (para paginação)
+    public function countOrders(
+        string $search     = '',
+        string $status     = '',
+        string $marketplace = '',
+        string $startDate  = '',
+        string $endDate    = ''
+    ): int {
+        $where  = ['tenant_id = :tenant_id'];
+        $params = [':tenant_id' => $this->tenantId];
+
+        if ($search !== '') {
+            $where[]           = "(order_number LIKE :search OR customer_name LIKE :search)";
+            $params[':search'] = "%$search%";
+        }
+        if ($status !== '') {
+            $where[]           = "status = :status";
+            $params[':status'] = $status;
+        }
+        if ($marketplace !== '') {
+            $where[]               = "marketplace = :marketplace";
+            $params[':marketplace'] = $marketplace;
+        }
+        if ($startDate !== '') {
+            $where[]          = "date(order_date) >= :start";
+            $params[':start'] = $startDate;
+        }
+        if ($endDate !== '') {
+            $where[]         = "date(order_date) <= :end";
+            $params[':end']  = $endDate;
+        }
+
+        $whereSQL = implode(' AND ', $where);
+        $row = $this->query("SELECT COUNT(*) as cnt FROM orders WHERE $whereSQL", $params);
+        return (int)($row[0]['cnt'] ?? 0);
+    }
+
+    // ==========================================
+    // KPIs do período
+    // ==========================================
+    public function getKpis(string $startDate, string $endDate): array {
+        $sql = "
+            SELECT
+                COUNT(*)                                            as total_orders,
+                COUNT(CASE WHEN status='completed' THEN 1 END)     as completed,
+                COUNT(CASE WHEN status='processing' THEN 1 END)    as processing,
+                COUNT(CASE WHEN status='returned' THEN 1 END)      as returned,
+                COUNT(CASE WHEN status='cancelled' THEN 1 END)     as cancelled,
+                COALESCE(SUM(CASE WHEN status != 'cancelled' AND status != 'returned' THEN total_amount END), 0) as gross_revenue,
+                COALESCE(SUM(CASE WHEN status != 'cancelled' AND status != 'returned' THEN net_amount END), 0)   as net_revenue,
+                COALESCE(SUM(CASE WHEN status != 'cancelled' AND status != 'returned' THEN fee_amount END), 0)   as total_fees,
+                COALESCE(AVG(CASE WHEN status != 'cancelled' AND status != 'returned' THEN total_amount END), 0) as avg_ticket
             FROM orders
             WHERE tenant_id = :tenant_id
-              AND status != 'cancelled'
               AND date(order_date) BETWEEN :start AND :end
         ";
-        return $this->queryOne($sql, [
+        $rows = $this->query($sql, [
             ':tenant_id' => $this->tenantId,
             ':start'     => $startDate,
             ':end'       => $endDate,
-        ]) ?? [];
+        ]);
+        return $rows[0] ?? [];
     }
 
-    public function getDailyRevenue(string $startDate, string $endDate): array {
+    // ==========================================
+    // Pedidos por dia (para gráfico)
+    // ==========================================
+    public function getByDay(string $startDate, string $endDate): array {
         $sql = "
-            SELECT 
+            SELECT
                 date(order_date) as day,
-                COUNT(*) as total_orders,
-                COALESCE(SUM(total_amount), 0) as revenue,
-                COALESCE(SUM(net_amount), 0) as net_revenue
+                COUNT(*)          as orders,
+                COALESCE(SUM(CASE WHEN status != 'cancelled' AND status != 'returned' THEN total_amount END), 0) as revenue
             FROM orders
             WHERE tenant_id = :tenant_id
-              AND status != 'cancelled'
               AND date(order_date) BETWEEN :start AND :end
             GROUP BY date(order_date)
             ORDER BY day ASC
@@ -56,65 +157,40 @@ class OrderModel extends BaseModel {
         ]);
     }
 
-    public function getRevenueToday(): array {
-        $today = date('Y-m-d');
-        return $this->getSummary($today, $today);
+    // ==========================================
+    // Detalhes de um pedido + itens
+    // ==========================================
+    public function getById(int $id): ?array {
+        $rows = $this->query(
+            "SELECT * FROM orders WHERE id = :id AND tenant_id = :tid",
+            [':id' => $id, ':tid' => $this->tenantId]
+        );
+        if (empty($rows)) return null;
+        $order = $rows[0];
+
+        // Itens do pedido
+        $items = $this->query("
+            SELECT oi.*, p.name as product_name, p.sku
+            FROM order_items oi
+            LEFT JOIN products p ON p.id = oi.product_id AND p.tenant_id = oi.tenant_id
+            WHERE oi.order_id = :order_id AND oi.tenant_id = :tid
+        ", [':order_id' => $id, ':tid' => $this->tenantId]);
+
+        $order['items'] = $items;
+        return $order;
     }
 
-    public function getRevenueThisWeek(): array {
-        $start = date('Y-m-d', strtotime('monday this week'));
-        $end   = date('Y-m-d');
-        return $this->getSummary($start, $end);
-    }
-
-    public function getRevenueThisMonth(): array {
-        $start = date('Y-m-01');
-        $end   = date('Y-m-d');
-        return $this->getSummary($start, $end);
-    }
-
-    public function getRevenueLastMonth(): array {
-        $start = date('Y-m-01', strtotime('first day of last month'));
-        $end   = date('Y-m-t', strtotime('last day of last month'));
-        return $this->getSummary($start, $end);
-    }
-
-    public function getMonthForecast(): array {
-        $daysInMonth  = (int)date('t');
-        $currentDay   = (int)date('j');
-        $start        = date('Y-m-01');
-        $today        = date('Y-m-d');
-
-        $current = $this->getSummary($start, $today);
-        $currentRevenue = (float)($current['total_revenue'] ?? 0);
-
-        $avgDaily    = $currentDay > 0 ? $currentRevenue / $currentDay : 0;
-        $forecast    = $avgDaily * $daysInMonth;
-        $remaining   = $avgDaily * ($daysInMonth - $currentDay);
-
-        return [
-            'current_revenue' => $currentRevenue,
-            'avg_daily'       => $avgDaily,
-            'forecast'        => $forecast,
-            'remaining'       => $remaining,
-            'days_remaining'  => $daysInMonth - $currentDay,
-            'current_day'     => $currentDay,
-            'days_in_month'   => $daysInMonth,
-            'progress_pct'    => $daysInMonth > 0 ? round(($currentDay / $daysInMonth) * 100, 1) : 0,
-        ];
-    }
-
+    // ==========================================
+    // Por marketplace
+    // ==========================================
     public function getByMarketplace(string $startDate, string $endDate): array {
         $sql = "
-            SELECT 
+            SELECT
                 marketplace,
-                COUNT(*) as total_orders,
-                COALESCE(SUM(total_amount), 0) as revenue,
-                COALESCE(SUM(fee_amount), 0) as fees,
-                COALESCE(AVG(total_amount), 0) as avg_ticket
+                COUNT(*) as orders,
+                COALESCE(SUM(CASE WHEN status != 'cancelled' AND status != 'returned' THEN total_amount END), 0) as revenue
             FROM orders
             WHERE tenant_id = :tenant_id
-              AND status != 'cancelled'
               AND date(order_date) BETWEEN :start AND :end
             GROUP BY marketplace
             ORDER BY revenue DESC
@@ -126,48 +202,25 @@ class OrderModel extends BaseModel {
         ]);
     }
 
-    public function getRecentOrders(int $limit = 10): array {
-        $sql = "
-            SELECT o.*, 
-                   COUNT(oi.id) as item_count
-            FROM orders o
-            LEFT JOIN order_items oi ON oi.order_id = o.id AND oi.tenant_id = o.tenant_id
-            WHERE o.tenant_id = :tenant_id
-            GROUP BY o.id
-            ORDER BY o.order_date DESC
-            LIMIT :limit
-        ";
-        $stmt = $this->db->prepare($sql);
-        $stmt->bindValue(':tenant_id', $this->tenantId, PDO::PARAM_INT);
-        $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
-        $stmt->execute();
-        return $stmt->fetchAll();
+    // ==========================================
+    // Status disponíveis para filtro
+    // ==========================================
+    public function getStatuses(): array {
+        $rows = $this->query(
+            "SELECT DISTINCT status FROM orders WHERE tenant_id = :tid ORDER BY status",
+            [':tid' => $this->tenantId]
+        );
+        return array_column($rows, 'status');
     }
 
-    public function getPeriodComparison(int $days = 30): array {
-        $endCurrent   = date('Y-m-d');
-        $startCurrent = date('Y-m-d', strtotime("-{$days} days"));
-        $endPrev      = date('Y-m-d', strtotime("-{$days} days -1 day"));
-        $startPrev    = date('Y-m-d', strtotime("-" . ($days * 2) . " days"));
-
-        $current  = $this->getSummary($startCurrent, $endCurrent);
-        $previous = $this->getSummary($startPrev, $endPrev);
-
-        $prevRevenue = (float)($previous['total_revenue'] ?? 0);
-        $currRevenue = (float)($current['total_revenue'] ?? 0);
-
-        $growth = $prevRevenue > 0
-            ? round((($currRevenue - $prevRevenue) / $prevRevenue) * 100, 1)
-            : ($currRevenue > 0 ? 100 : 0);
-
-        return [
-            'current'  => $current,
-            'previous' => $previous,
-            'growth'   => $growth,
-        ];
-    }
-
-    public function createOrder(array $data): int {
-        return $this->insert($data);
+    // ==========================================
+    // Marketplaces disponíveis
+    // ==========================================
+    public function getMarketplaces(): array {
+        $rows = $this->query(
+            "SELECT DISTINCT marketplace FROM orders WHERE tenant_id = :tid ORDER BY marketplace",
+            [':tid' => $this->tenantId]
+        );
+        return array_column($rows, 'marketplace');
     }
 }

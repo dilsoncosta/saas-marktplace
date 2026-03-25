@@ -152,41 +152,77 @@ class ProductModel extends BaseModel {
     // ==========================================
 
     public function getProfitability(string $startDate, string $endDate): array {
-        // total_price calculado: quantity * unit_price - discount
-        $sql = "
+        // Tenta primeiro via order_items (dados reais de vendas)
+        $sqlWithItems = "
             SELECT 
                 p.id,
                 p.sku,
                 p.name,
                 p.cost_price,
+                p.sale_price,
                 p.category,
                 COALESCE(SUM(oi.quantity), 0) as total_qty,
                 COALESCE(SUM(oi.quantity * oi.unit_price - oi.discount), 0) as gross_revenue,
-                COALESCE(SUM(o.fee_amount / NULLIF((SELECT COUNT(*) FROM order_items WHERE order_id = o.id), 0)), 0) as marketplace_fees,
-                COALESCE(SUM(oi.quantity * oi.cost_price), 0) as cogs,
-                COALESCE(SUM(oi.quantity * oi.unit_price - oi.discount) - SUM(oi.quantity * oi.cost_price), 0) as gross_profit,
+                COALESCE(SUM(o.fee_amount / NULLIF((SELECT COUNT(*) FROM order_items WHERE order_id = o.id AND tenant_id = oi.tenant_id), 0)), 0) as marketplace_fees,
+                COALESCE(SUM(oi.quantity * COALESCE(oi.cost_price, p.cost_price)), 0) as cogs,
+                COALESCE(SUM(oi.quantity * oi.unit_price - oi.discount) - SUM(oi.quantity * COALESCE(oi.cost_price, p.cost_price)), 0) as gross_profit,
                 CASE 
                     WHEN SUM(oi.quantity * oi.unit_price - oi.discount) > 0 
-                    THEN ROUND(((SUM(oi.quantity * oi.unit_price - oi.discount) - SUM(oi.quantity * oi.cost_price)) / SUM(oi.quantity * oi.unit_price - oi.discount)) * 100, 1)
+                    THEN ROUND(((SUM(oi.quantity * oi.unit_price - oi.discount) - SUM(oi.quantity * COALESCE(oi.cost_price, p.cost_price))) / SUM(oi.quantity * oi.unit_price - oi.discount)) * 100, 1)
                     ELSE 0 
                 END as gross_margin_pct,
-                COALESCE(AVG(oi.unit_price), 0) as avg_sale_price
+                COALESCE(AVG(oi.unit_price), p.sale_price) as avg_sale_price
             FROM products p
-            LEFT JOIN order_items oi ON oi.product_id = p.id AND oi.tenant_id = p.tenant_id
-            LEFT JOIN orders o ON o.id = oi.order_id 
-                AND o.status != 'cancelled'
+            INNER JOIN order_items oi ON oi.product_id = p.id AND oi.tenant_id = p.tenant_id
+            INNER JOIN orders o ON o.id = oi.order_id 
+                AND o.tenant_id = p.tenant_id
+                AND o.status NOT IN ('cancelled', 'returned')
                 AND date(o.order_date) BETWEEN :start AND :end
             WHERE p.tenant_id = :tenant_id
               AND p.status = 'active'
             GROUP BY p.id
-            HAVING total_qty > 0
-            ORDER BY gross_profit DESC
+            ORDER BY gross_revenue DESC
         ";
-        return $this->query($sql, [
+        $withItems = $this->query($sqlWithItems, [
             ':tenant_id' => $this->tenantId,
             ':start'     => $startDate,
             ':end'       => $endDate,
         ]);
+
+        if (!empty($withItems)) {
+            return $withItems;
+        }
+
+        // Fallback: sem order_items — mostrar margem potencial por produto
+        // usando preço de venda e custo cadastrados (análise de catálogo)
+        $sqlFallback = "
+            SELECT 
+                p.id,
+                p.sku,
+                p.name,
+                p.cost_price,
+                p.sale_price,
+                p.category,
+                p.stock_quantity as total_qty,
+                ROUND(p.stock_quantity * p.sale_price, 2) as gross_revenue,
+                0.0 as marketplace_fees,
+                ROUND(p.stock_quantity * p.cost_price, 2) as cogs,
+                ROUND(p.stock_quantity * (p.sale_price - p.cost_price), 2) as gross_profit,
+                CASE 
+                    WHEN p.sale_price > 0 
+                    THEN ROUND(((p.sale_price - p.cost_price) / p.sale_price) * 100, 1)
+                    ELSE 0 
+                END as gross_margin_pct,
+                p.sale_price as avg_sale_price
+            FROM products p
+            WHERE p.tenant_id = :tenant_id
+              AND p.status = 'active'
+              AND p.sale_price > 0
+              AND p.cost_price > 0
+              AND p.stock_quantity > 0
+            ORDER BY gross_profit DESC
+        ";
+        return $this->query($sqlFallback, [':tenant_id' => $this->tenantId]);
     }
 
     // ==========================================

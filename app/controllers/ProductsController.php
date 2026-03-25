@@ -17,61 +17,118 @@ class ProductsController {
     // GET /products/ranking
     public function ranking(): void {
         $period  = sanitize($_GET['period'] ?? '30');
-        $orderBy = sanitize($_GET['order'] ?? 'revenue');
+        $orderBy = sanitize($_GET['order']  ?? 'revenue');
+        $page    = max(1, (int)($_GET['page'] ?? 1));
+        $perPage = 50;
+
         if (!in_array($period, ['7', '30', '90', '180'])) $period = '30';
         if (!in_array($orderBy, ['revenue', 'quantity', 'margin'])) $orderBy = 'revenue';
 
         $endDate   = date('Y-m-d');
         $startDate = date('Y-m-d', strtotime("-{$period} days"));
 
-        $products = $this->productModel->getRanking($startDate, $endDate, $orderBy);
-        $company  = AuthMiddleware::getCompany();
+        $allProducts = $this->productModel->getRanking($startDate, $endDate, $orderBy);
+        $total       = count($allProducts);
+        $totalPages  = max(1, (int)ceil($total / $perPage));
+        $products    = array_slice($allProducts, ($page - 1) * $perPage, $perPage);
+        $company     = AuthMiddleware::getCompany();
 
-        render('products/ranking', compact('products', 'period', 'orderBy', 'company', 'startDate', 'endDate'));
+        render('products/ranking', compact(
+            'products', 'period', 'orderBy', 'company', 'startDate', 'endDate',
+            'page', 'totalPages', 'total', 'perPage'
+        ));
     }
 
     // GET /products/abc
     public function abcCurve(): void {
-        $period = sanitize($_GET['period'] ?? '90');
+        $period  = sanitize($_GET['period'] ?? '90');
+        $page    = max(1, (int)($_GET['page'] ?? 1));
+        $perPage = 50;
+
         if (!in_array($period, ['30', '60', '90', '180'])) $period = '90';
 
         $endDate   = date('Y-m-d');
         $startDate = date('Y-m-d', strtotime("-{$period} days"));
 
-        $products = $this->productModel->getAbcCurve($startDate, $endDate);
-        $company  = AuthMiddleware::getCompany();
+        $allProducts = $this->productModel->getAbcCurve($startDate, $endDate);
+        $company     = AuthMiddleware::getCompany();
 
-        // Estatísticas ABC
+        // Estatísticas ABC (sobre todos)
         $stats = ['A' => ['count' => 0, 'revenue' => 0], 'B' => ['count' => 0, 'revenue' => 0], 'C' => ['count' => 0, 'revenue' => 0]];
-        foreach ($products as $p) {
+        foreach ($allProducts as $p) {
             $c = $p['abc_class'];
             $stats[$c]['count']++;
             $stats[$c]['revenue'] += $p['total_revenue'];
         }
 
-        render('products/abc', compact('products', 'period', 'stats', 'company', 'startDate', 'endDate'));
+        // Paginação
+        $total      = count($allProducts);
+        $totalPages = max(1, (int)ceil($total / $perPage));
+        $products   = array_slice($allProducts, ($page - 1) * $perPage, $perPage);
+
+        render('products/abc', compact(
+            'products', 'period', 'stats', 'company', 'startDate', 'endDate',
+            'page', 'totalPages', 'total', 'perPage'
+        ));
     }
 
     // GET /products/slow-moving
     public function slowMoving(): void {
-        $days = (int)sanitize($_GET['days'] ?? '30');
+        $days    = (int)sanitize($_GET['days'] ?? '30');
+        $page    = max(1, (int)($_GET['page'] ?? 1));
+        $perPage = 50;
+
         if (!in_array($days, [7, 30, 90, 180])) $days = 30;
 
-        $products = $this->productModel->getSlowMoving($days);
-        $company  = AuthMiddleware::getCompany();
+        $allProducts = $this->productModel->getSlowMoving($days);
+        $company     = AuthMiddleware::getCompany();
 
-        // Total em estoque parado
-        $totalValue = array_sum(array_column($products, 'stock_value'));
+        // Total em estoque parado (sobre todos)
+        $totalValue = array_sum(array_column($allProducts, 'stock_value'));
+        $total      = count($allProducts);
+        $totalPages = max(1, (int)ceil($total / $perPage));
+        $products   = array_slice($allProducts, ($page - 1) * $perPage, $perPage);
 
-        render('products/slow-moving', compact('products', 'days', 'totalValue', 'company'));
+        render('products/slow-moving', compact('products', 'days', 'totalValue', 'company', 'page', 'totalPages', 'total', 'perPage'));
     }
 
     // GET /products/list
     public function list(): void {
-        $products = $this->productModel->getAll();
-        $company  = AuthMiddleware::getCompany();
-        $csrf     = AuthMiddleware::csrf();
-        render('products/list', compact('products', 'company', 'csrf'));
+        $page    = max(1, (int)($_GET['page'] ?? 1));
+        $perPage = 100;
+        $search  = sanitize($_GET['search'] ?? '');
+        $statusF = sanitize($_GET['status'] ?? '');
+        $stockF  = sanitize($_GET['stock']  ?? '');
+
+        $allProducts = $this->productModel->getAll();
+
+        // Filtros em PHP (simples, já que getAll retorna tudo)
+        if ($search !== '') {
+            $allProducts = array_filter($allProducts, fn($p) =>
+                stripos($p['name'] ?? '', $search) !== false ||
+                stripos($p['sku']  ?? '', $search) !== false ||
+                stripos($p['category'] ?? '', $search) !== false
+            );
+        }
+        if ($statusF !== '') {
+            $allProducts = array_filter($allProducts, fn($p) => ($p['status'] ?? '') === $statusF);
+        }
+        if ($stockF === 'zero') {
+            $allProducts = array_filter($allProducts, fn($p) => (int)($p['stock_quantity'] ?? 0) === 0);
+        } elseif ($stockF === 'low') {
+            $allProducts = array_filter($allProducts, fn($p) => (int)($p['stock_quantity'] ?? 0) > 0 && (int)($p['stock_quantity'] ?? 0) <= 5);
+        } elseif ($stockF === 'ok') {
+            $allProducts = array_filter($allProducts, fn($p) => (int)($p['stock_quantity'] ?? 0) > 5);
+        }
+        $allProducts = array_values($allProducts);
+
+        $total      = count($allProducts);
+        $totalPages = max(1, (int)ceil($total / $perPage));
+        $products   = array_slice($allProducts, ($page - 1) * $perPage, $perPage);
+
+        $company = AuthMiddleware::getCompany();
+        $csrf    = AuthMiddleware::csrf();
+        render('products/list', compact('products', 'allProducts', 'company', 'csrf', 'page', 'totalPages', 'total', 'perPage', 'search', 'statusF', 'stockF'));
     }
 
     // POST /products/create

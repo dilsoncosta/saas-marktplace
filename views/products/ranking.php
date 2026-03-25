@@ -98,5 +98,6 @@ $pageSubtitle = 'Produtos ordenados por performance no período selecionado';
         </tfoot>
       </table>
     </div>
+    <?= paginationHtml($page, $totalPages, $total, '/products/ranking', ['period' => $period, 'order' => $orderBy]) ?>
   <?php endif; ?>
 </div>

@@ -36,6 +36,32 @@ function animateMetrics() {
   });
 }
 
+// ============================================
+// Modal global — acessível de qualquer parte da página
+// ============================================
+function openModal(id) {
+  const el = document.getElementById(id);
+  if (el) { el.style.display = 'flex'; document.body.style.overflow = 'hidden'; }
+}
+function closeModal(id) {
+  const el = document.getElementById(id);
+  if (el) { el.style.display = 'none'; document.body.style.overflow = ''; }
+  const form = el ? el.querySelector('form') : null;
+  if (form) form.reset();
+}
+// Fechar clicando fora
+document.addEventListener('click', e => {
+  if (e.target.classList.contains('modal-overlay')) closeModal(e.target.id);
+});
+// Fechar com ESC
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    document.querySelectorAll('.modal-overlay').forEach(m => {
+      if (m.style.display === 'flex') closeModal(m.id);
+    });
+  }
+});
+
 // Toast notification
 function showToast(message, type = 'success') {
   const toast = document.createElement('div');

@@ -2,7 +2,7 @@
 $pageTitle    = 'Produtos';
 $pageSubtitle = 'Gerencie seu catálogo de produtos';
 $pageActions  = '
-  <button class="btn btn-primary btn-sm" onclick="openModal(\"modal-create\")" style="font-size:13px;">
+  <button class="btn btn-primary btn-sm" onclick="openModal(\'modal-create\')" style="font-size:13px;">
     <i class="fas fa-plus"></i> Novo Produto
   </button>
   <a href="/settings#bling" class="btn btn-secondary btn-sm" style="font-size:13px;">
@@ -209,9 +209,10 @@ foreach ($products as $p) {
     </table>
   </div>
   <div style="padding:12px 16px;border-top:1px solid var(--gray-100);font-size:0.78rem;color:var(--gray-400);display:flex;justify-content:space-between;align-items:center;">
-    <span id="table-count"><?= count($products) ?> produtos no total</span>
+    <span id="table-count"><?= number_format($total) ?> produtos</span>
     <span>Última atualização: <?= date('d/m/Y H:i') ?></span>
   </div>
+  <?= paginationHtml($page, $totalPages, $total, '/products', array_filter(['search' => $search, 'status' => $statusF, 'stock' => $stockF])) ?>
   <?php endif; ?>
 </div>
 
@@ -441,35 +442,7 @@ function sortTable(colIndex) {
   rows.forEach(row => tbody.appendChild(row));
 }
 
-// ============================================
-// MODAIS
-// ============================================
-function openModal(id) {
-  document.getElementById(id).style.display = 'flex';
-  document.body.style.overflow = 'hidden';
-}
-
-function closeModal(id) {
-  document.getElementById(id).style.display = 'none';
-  document.body.style.overflow = '';
-  // Limpar form
-  const form = document.querySelector(`#${id} form`);
-  if (form) form.reset();
-}
-
-// Fechar ao clicar fora
-document.querySelectorAll('.modal-overlay').forEach(overlay => {
-  overlay.addEventListener('click', e => {
-    if (e.target === overlay) closeModal(overlay.id);
-  });
-});
-
-// Fechar com ESC
-document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') {
-    document.querySelectorAll('.modal-overlay[style*="flex"]').forEach(m => closeModal(m.id));
-  }
-});
+// openModal / closeModal definidos globalmente em app.js
 
 // ============================================
 // ABRIR MODAL DE EDIÇÃO com dados do produto

@@ -158,6 +158,38 @@ function growthIcon(float $value): string {
     return '<span class="growth-neutral">— 0%</span>';
 }
 
+// Gera HTML de paginação padronizado
+function paginationHtml(int $page, int $totalPages, int $total, string $baseUrl, array $extraParams = []): string {
+    if ($totalPages <= 1) return '';
+
+    $qs = $extraParams ? '&' . http_build_query($extraParams) : '';
+    $maxPages = 7;
+    $half     = (int)floor($maxPages / 2);
+    $pStart   = max(1, min($page - $half, $totalPages - $maxPages + 1));
+    $pEnd     = min($totalPages, $pStart + $maxPages - 1);
+
+    $html  = '<div style="display:flex;justify-content:center;align-items:center;gap:6px;padding:16px;border-top:1px solid var(--gray-100);">';
+
+    if ($page > 1) {
+        $html .= "<a href=\"{$baseUrl}?page=1{$qs}\" class=\"btn btn-outline btn-sm\" style=\"font-size:12px;\" title=\"Primeira\">&laquo;</a>";
+        $html .= "<a href=\"{$baseUrl}?page=" . ($page - 1) . "{$qs}\" class=\"btn btn-outline btn-sm\" style=\"font-size:12px;\">&lsaquo;</a>";
+    }
+
+    for ($p = $pStart; $p <= $pEnd; $p++) {
+        $active = $p === $page ? 'btn-primary' : 'btn-outline';
+        $html  .= "<a href=\"{$baseUrl}?page={$p}{$qs}\" class=\"btn btn-sm {$active}\" style=\"font-size:12px;min-width:32px;\">{$p}</a>";
+    }
+
+    if ($page < $totalPages) {
+        $html .= "<a href=\"{$baseUrl}?page=" . ($page + 1) . "{$qs}\" class=\"btn btn-outline btn-sm\" style=\"font-size:12px;\">&rsaquo;</a>";
+        $html .= "<a href=\"{$baseUrl}?page={$totalPages}{$qs}\" class=\"btn btn-outline btn-sm\" style=\"font-size:12px;\" title=\"Última\">&raquo;</a>";
+    }
+
+    $html .= "<span style=\"font-size:12px;color:var(--gray-400);margin-left:8px;\">" . number_format($total) . " registros</span>";
+    $html .= '</div>';
+    return $html;
+}
+
 function active(string $path): string {
     $current = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
     return str_starts_with($current, $path) ? 'active' : '';

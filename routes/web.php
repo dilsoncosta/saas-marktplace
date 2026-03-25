@@ -32,7 +32,15 @@ $router->get('/products',          [ProductsController::class, 'list']);
 $router->get('/products/ranking',  [ProductsController::class, 'ranking']);
 $router->get('/products/abc',      [ProductsController::class, 'abcCurve']);
 $router->get('/products/slow',     [ProductsController::class, 'slowMoving']);
+$router->post('/products/create',  [ProductsController::class, 'create']);
 $router->post('/products/update',  [ProductsController::class, 'update']);
+
+// ==========================================
+// Orders — Módulo de Pedidos
+// ==========================================
+$router->get('/orders',            [OrdersController::class, 'index']);
+$router->get('/orders/show',       [OrdersController::class, 'show']);
+$router->get('/api/orders',        [OrdersController::class, 'apiList']);
 
 // ==========================================
 // Profitability & Stock

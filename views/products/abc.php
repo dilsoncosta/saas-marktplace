@@ -109,5 +109,6 @@ $pageSubtitle = 'Classificação automática por participação na receita';
         </tbody>
       </table>
     </div>
+    <?= paginationHtml($page, $totalPages, $total, '/products/abc', ['period' => $period]) ?>
   <?php endif; ?>
 </div>
