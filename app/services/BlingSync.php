@@ -192,16 +192,36 @@ class BlingSync {
         $dataFim = date('Y-m-d');
 
         try {
+            // Buscar lista resumida de pedidos (sem itens)
             $blingOrders = $this->bling->getAllPedidos($dataInicio, $dataFim);
             $stats['processed'] = count($blingOrders);
 
-            foreach ($blingOrders as $bo) {
+            foreach ($blingOrders as $boSummary) {
                 try {
-                    $result = $this->upsertOrder($bo);
+                    // !! CRÍTICO: A listagem do Bling NÃO retorna os itens do pedido
+                    // Precisamos buscar cada pedido individualmente para obter os itens
+                    $boId     = (int)($boSummary['id'] ?? 0);
+                    $boDetail = null;
+
+                    if ($boId > 0) {
+                        try {
+                            $detailResponse = $this->bling->getPedido($boId);
+                            $boDetail = $detailResponse['data'] ?? $detailResponse;
+                            usleep(350000); // respeitar rate limit
+                        } catch (Exception $e) {
+                            // Se falhar no detalhe, usa o resumo (sem itens)
+                            error_log("BlingSync: falha ao buscar detalhe do pedido {$boId}: " . $e->getMessage());
+                            $boDetail = $boSummary;
+                        }
+                    } else {
+                        $boDetail = $boSummary;
+                    }
+
+                    $result = $this->upsertOrder($boDetail);
                     $stats[$result]++;
                 } catch (Exception $e) {
                     $stats['skipped']++;
-                    error_log("BlingSync::syncOrders order {$bo['id']}: " . $e->getMessage());
+                    error_log("BlingSync::syncOrders order {$boSummary['id']}: " . $e->getMessage());
                 }
             }
 
@@ -328,24 +348,42 @@ class BlingSync {
 
     /**
      * Sincroniza itens do pedido
+     * Compatível com Bling API v3 — os itens vêm em $bo['itens']
+     * Cada item pode ter: codigo, descricao, quantidade, valor, desconto, produto.id
      */
     private function syncOrderItems(int $orderId, array $bo): void {
+        // Bling v3: itens em $bo['itens']
         $itens = $bo['itens'] ?? [];
+        if (empty($itens)) {
+            // Tentar campo alternativo que algumas versões retornam
+            $itens = $bo['items'] ?? [];
+        }
         if (empty($itens)) return;
 
-        // Remover itens existentes deste pedido
+        // Remover itens existentes deste pedido (para re-sincronizar)
         $this->db->prepare(
             "DELETE FROM order_items WHERE order_id = :oid AND tenant_id = :tid"
         )->execute([':oid' => $orderId, ':tid' => $this->tenantId]);
 
         foreach ($itens as $item) {
-            $sku       = $item['codigo'] ?? '';
-            $qty       = (int)($item['quantidade'] ?? 1);
-            $unitPrice = (float)($item['valor']    ?? 0);
-            $discount  = (float)($item['desconto'] ?? 0);
+            // Bling v3 pode ter produto embutido em $item['produto']
+            $produto   = $item['produto'] ?? [];
+            $sku       = $item['codigo']     ?? $produto['codigo']    ?? '';
+            $descricao = $item['descricao']  ?? $produto['descricao'] ?? $produto['nome'] ?? ('Produto ' . $sku);
+            $qty       = (int)(  $item['quantidade'] ?? 1);
+            $unitPrice = (float)($item['valor']      ?? $item['preco'] ?? 0);
+            $discount  = (float)($item['desconto']   ?? 0);
+
+            // total_price = qty * unitPrice - discount
+            $totalPrice = ($qty * $unitPrice) - $discount;
+
+            if ($qty <= 0 || $unitPrice <= 0) continue;
 
             // Buscar produto local pelo SKU
-            $productId = $this->findOrCreateProduct($sku, $item);
+            $productId = $this->findOrCreateProduct($sku, array_merge($item, [
+                'descricao' => $descricao,
+                'valor'     => $unitPrice,
+            ]));
 
             if (!$productId) continue;
 
@@ -357,8 +395,10 @@ class BlingSync {
             $costRow   = $costStmt->fetch();
             $costPrice = $costRow ? (float)$costRow['cost_price'] : 0;
 
+            // Inserir item com total_price calculado
             $this->db->prepare("
-                INSERT INTO order_items (tenant_id, order_id, product_id, quantity, unit_price, cost_price, discount)
+                INSERT OR REPLACE INTO order_items
+                    (tenant_id, order_id, product_id, quantity, unit_price, cost_price, discount)
                 VALUES (:tid, :oid, :pid, :qty, :price, :cost, :discount)
             ")->execute([
                 ':tid'      => $this->tenantId,

@@ -13,12 +13,16 @@ foreach ($products as $p) {
 ob_start();
 ?>
 
-<div class="page-header">
+<!-- HEADER — full width, fora de qualquer container -->
+<div class="page-header" style="padding:0;margin-bottom:20px;">
   <div>
     <h1 class="page-title"><i class="fas fa-box"></i> Produtos</h1>
     <p class="page-subtitle">Gerencie seu catálogo de produtos</p>
   </div>
   <div class="page-actions">
+    <button class="btn btn-primary" onclick="openModal('modal-create')">
+      <i class="fas fa-plus"></i> Novo Produto
+    </button>
     <a href="/settings#bling" class="btn btn-secondary">
       <i class="fas fa-plug"></i> Importar do Bling
     </a>
@@ -350,7 +354,6 @@ ob_start();
 
 <!-- ESTILOS DA PÁGINA -->
 <style>
-.page-header { display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:20px; }
 .page-title  { font-size:1.4rem;font-weight:700;color:var(--gray-900);margin:0 0 4px; }
 .page-subtitle { font-size:0.82rem;color:var(--gray-500);margin:0; }
 .page-actions { display:flex;gap:8px; }

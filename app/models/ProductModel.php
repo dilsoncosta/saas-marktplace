@@ -37,6 +37,7 @@ class ProductModel extends BaseModel {
             default    => 'total_revenue DESC',
         };
 
+        // total_price calculado: quantity * unit_price - discount (não existe coluna total_price)
         $sql = "
             SELECT 
                 p.id,
@@ -46,12 +47,12 @@ class ProductModel extends BaseModel {
                 p.stock_quantity,
                 p.category,
                 COALESCE(SUM(oi.quantity), 0) as total_qty,
-                COALESCE(SUM(oi.total_price), 0) as total_revenue,
+                COALESCE(SUM(oi.quantity * oi.unit_price - oi.discount), 0) as total_revenue,
                 COALESCE(SUM(oi.quantity * oi.cost_price), 0) as total_cost,
-                COALESCE(SUM(oi.total_price) - SUM(oi.quantity * oi.cost_price), 0) as gross_profit,
+                COALESCE(SUM(oi.quantity * oi.unit_price - oi.discount) - SUM(oi.quantity * oi.cost_price), 0) as gross_profit,
                 CASE 
-                    WHEN SUM(oi.total_price) > 0 
-                    THEN ROUND(((SUM(oi.total_price) - SUM(oi.quantity * oi.cost_price)) / SUM(oi.total_price)) * 100, 1)
+                    WHEN SUM(oi.quantity * oi.unit_price - oi.discount) > 0 
+                    THEN ROUND(((SUM(oi.quantity * oi.unit_price - oi.discount) - SUM(oi.quantity * oi.cost_price)) / SUM(oi.quantity * oi.unit_price - oi.discount)) * 100, 1)
                     ELSE 0 
                 END as margin_pct
             FROM products p
@@ -151,6 +152,7 @@ class ProductModel extends BaseModel {
     // ==========================================
 
     public function getProfitability(string $startDate, string $endDate): array {
+        // total_price calculado: quantity * unit_price - discount
         $sql = "
             SELECT 
                 p.id,
@@ -159,13 +161,13 @@ class ProductModel extends BaseModel {
                 p.cost_price,
                 p.category,
                 COALESCE(SUM(oi.quantity), 0) as total_qty,
-                COALESCE(SUM(oi.total_price), 0) as gross_revenue,
+                COALESCE(SUM(oi.quantity * oi.unit_price - oi.discount), 0) as gross_revenue,
                 COALESCE(SUM(o.fee_amount / NULLIF((SELECT COUNT(*) FROM order_items WHERE order_id = o.id), 0)), 0) as marketplace_fees,
                 COALESCE(SUM(oi.quantity * oi.cost_price), 0) as cogs,
-                COALESCE(SUM(oi.total_price) - SUM(oi.quantity * oi.cost_price), 0) as gross_profit,
+                COALESCE(SUM(oi.quantity * oi.unit_price - oi.discount) - SUM(oi.quantity * oi.cost_price), 0) as gross_profit,
                 CASE 
-                    WHEN SUM(oi.total_price) > 0 
-                    THEN ROUND(((SUM(oi.total_price) - SUM(oi.quantity * oi.cost_price)) / SUM(oi.total_price)) * 100, 1)
+                    WHEN SUM(oi.quantity * oi.unit_price - oi.discount) > 0 
+                    THEN ROUND(((SUM(oi.quantity * oi.unit_price - oi.discount) - SUM(oi.quantity * oi.cost_price)) / SUM(oi.quantity * oi.unit_price - oi.discount)) * 100, 1)
                     ELSE 0 
                 END as gross_margin_pct,
                 COALESCE(AVG(oi.unit_price), 0) as avg_sale_price

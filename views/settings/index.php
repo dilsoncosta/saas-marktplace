@@ -279,21 +279,50 @@
           </div>
         </div>
 
-        <!-- Sincronização -->
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:20px;">
-          <form method="POST" action="/settings/bling/sync-products" style="margin:0;">
-            <input type="hidden" name="csrf_token" value="<?= $csrf ?>">
-            <button type="submit" class="btn btn-secondary w-full" style="justify-content:center;">
-              <i class="fas fa-boxes"></i> Sincronizar Produtos
-            </button>
-          </form>
-          <form method="POST" action="/settings/bling/sync-orders" style="margin:0;">
-            <input type="hidden" name="csrf_token" value="<?= $csrf ?>">
-            <button type="submit" class="btn btn-secondary w-full" style="justify-content:center;">
-              <i class="fas fa-shopping-cart"></i> Sincronizar Pedidos
-            </button>
-          </form>
+        <!-- INFO: Sincronização automática -->
+        <div style="background:#fafafa;border:1px solid var(--gray-200);border-radius:10px;padding:14px 16px;margin-bottom:16px;font-size:12px;color:var(--gray-600);">
+          <div style="font-weight:700;color:var(--gray-700);margin-bottom:8px;font-size:13px;"><i class="fas fa-clock" style="color:var(--primary)"></i> Sincronização Automática</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <div>
+              <div style="font-weight:600;color:var(--gray-700);margin-bottom:2px;">✅ O que é sincronizado</div>
+              <div>• Produtos (nome, SKU, preço, estoque, categoria)</div>
+              <div>• Pedidos + <strong>itens do pedido</strong> (produto, qtd, preço)</div>
+              <div>• Status dos pedidos (cancelado, entregue, etc.)</div>
+              <div>• Marketplace detectado automaticamente</div>
+            </div>
+            <div>
+              <div style="font-weight:600;color:var(--gray-700);margin-bottom:2px;">⏱ Frequência</div>
+              <div>• <strong>Manual</strong> — clique nos botões abaixo</div>
+              <div>• 1ª sync: últimos 60 dias de pedidos</div>
+              <div>• Syncs seguintes: últimos 3 dias</div>
+              <div style="margin-top:6px;color:var(--warning);font-weight:600;">⚠️ Cron automático: não configurado</div>
+              <div>Configure no servidor: <code style="background:var(--gray-100);padding:1px 5px;border-radius:3px;">0 * * * * curl /integrations/bling/sync</code></div>
+            </div>
+          </div>
+          <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--gray-200);color:var(--warning);font-size:11px;">
+            <strong>Importante:</strong> A sincronização de pedidos busca os detalhes de cada pedido individualmente para obter os itens (produtos vendidos). Isso pode levar alguns minutos para muitos pedidos.
+          </div>
         </div>
+
+        <!-- Sincronização AJAX — sem travar a página -->
+        <div id="sync-status" style="display:none;background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:12px 16px;margin-bottom:16px;font-size:13px;color:#1d4ed8;">
+          <i class="fas fa-circle-notch fa-spin" id="sync-spinner"></i>
+          <span id="sync-msg">Processando...</span>
+        </div>
+        <div id="sync-result" style="display:none;border-radius:10px;padding:12px 16px;margin-bottom:16px;font-size:13px;"></div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:20px;">
+          <button id="btn-sync-products" onclick="doSync('products')" class="btn btn-secondary w-full" style="justify-content:center;">
+            <i class="fas fa-boxes"></i> Sincronizar Produtos
+          </button>
+          <button id="btn-sync-orders" onclick="doSync('orders')" class="btn btn-secondary w-full" style="justify-content:center;">
+            <i class="fas fa-shopping-cart"></i> Sincronizar Pedidos
+          </button>
+        </div>
+        <p style="font-size:11px;color:var(--gray-400);margin:0;">
+          <i class="fas fa-info-circle"></i> A sync de pedidos pode demorar conforme o volume. Os dados ficam disponíveis imediatamente nos relatórios de Ranking, Curva ABC e Lucratividade.
+        </p>
+        <input type="hidden" id="sync-csrf" value="<?= $csrf ?>">
 
         <?php elseif ($blingIntegration && $blingIntegration['status'] === 'error'): ?>
         <!-- Erro -->
@@ -459,5 +488,78 @@ function copyCallback() {
     btn.innerHTML = '<i class="fas fa-check"></i> Copiado!';
     setTimeout(() => btn.innerHTML = orig, 2000);
   });
+}
+
+// ============================================================
+// SINCRONIZAÇÃO BLING — AJAX com feedback sem travar a página
+// ============================================================
+async function doSync(type) {
+  const csrf      = document.getElementById('sync-csrf')?.value || '';
+  const statusBox = document.getElementById('sync-status');
+  const resultBox = document.getElementById('sync-result');
+  const spinner   = document.getElementById('sync-spinner');
+  const msg       = document.getElementById('sync-msg');
+  const btnProd   = document.getElementById('btn-sync-products');
+  const btnOrd    = document.getElementById('btn-sync-orders');
+
+  // Estado: processando
+  if (btnProd) { btnProd.disabled = true; }
+  if (btnOrd)  { btnOrd.disabled  = true; }
+  if (resultBox) resultBox.style.display = 'none';
+  if (statusBox) { statusBox.style.display = 'block'; }
+  if (spinner)  spinner.className = 'fas fa-circle-notch fa-spin';
+  if (msg) {
+    msg.textContent = type === 'products'
+      ? 'Sincronizando produtos do Bling... aguarde.'
+      : 'Sincronizando pedidos do Bling... (pode levar alguns minutos)';
+  }
+
+  try {
+    const formData = new FormData();
+    formData.append('csrf_token', csrf);
+    formData.append('type', type);
+
+    const resp = await fetch('/integrations/bling/sync', {
+      method: 'POST',
+      body: formData,
+    });
+
+    const data = await resp.json();
+
+    if (statusBox) statusBox.style.display = 'none';
+
+    if (data.success) {
+      const r = data.results?.[type] ?? {};
+      if (resultBox) {
+        resultBox.style.cssText = 'display:block;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:12px 16px;margin-bottom:16px;font-size:13px;color:#15803d;';
+        resultBox.innerHTML = `<i class="fas fa-check-circle"></i> <strong>Concluído!</strong> ${data.message || 'Sincronização realizada com sucesso.'}`
+          + (r.processed ? `<div style="margin-top:6px;font-size:12px;opacity:.85;">Processados: ${r.processed} &nbsp;·&nbsp; Criados: ${r.created} &nbsp;·&nbsp; Atualizados: ${r.updated} &nbsp;·&nbsp; Ignorados: ${r.skipped}</div>` : '');
+        setTimeout(() => { if (resultBox) resultBox.style.display = 'none'; }, 8000);
+      }
+      // Atualizar contadores na tela sem recarregar
+      if (type === 'products') {
+        const el = document.querySelector('[data-sync="products_total"]');
+        if (el && r.processed) el.textContent = parseInt(el.textContent || '0') + r.processed;
+      }
+      if (type === 'orders') {
+        const el = document.querySelector('[data-sync="orders_total"]');
+        if (el && r.processed) el.textContent = parseInt(el.textContent || '0') + r.processed;
+      }
+    } else {
+      if (resultBox) {
+        resultBox.style.cssText = 'display:block;background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:12px 16px;margin-bottom:16px;font-size:13px;color:#dc2626;';
+        resultBox.innerHTML = `<i class="fas fa-exclamation-triangle"></i> <strong>Erro:</strong> ${data.error || 'Falha na sincronização.'}`;
+      }
+    }
+  } catch (err) {
+    if (statusBox) statusBox.style.display = 'none';
+    if (resultBox) {
+      resultBox.style.cssText = 'display:block;background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:12px 16px;margin-bottom:16px;font-size:13px;color:#dc2626;';
+      resultBox.innerHTML = `<i class="fas fa-exclamation-triangle"></i> Erro de conexão. Tente novamente.`;
+    }
+  } finally {
+    if (btnProd) btnProd.disabled = false;
+    if (btnOrd)  btnOrd.disabled  = false;
+  }
 }
 </script>
