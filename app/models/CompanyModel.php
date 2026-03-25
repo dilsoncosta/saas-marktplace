@@ -113,17 +113,19 @@ class CompanyModel {
     // RESET PASSWORD
     // ==========================================
     public function setResetToken(int $id, string $token): void {
-        $expires = date('Y-m-d H:i:s', time() + 3600);
+        // Usar gmdate() para gerar expiração em UTC (SQLite CURRENT_TIMESTAMP também é UTC)
+        $expires = gmdate('Y-m-d H:i:s', time() + 3600);
         $this->db->prepare(
             "UPDATE companies SET reset_token = :token, reset_token_expires = :expires WHERE id = :id"
         )->execute([':token' => $token, ':expires' => $expires, ':id' => $id]);
     }
 
     public function findByResetToken(string $token): ?array {
+        // datetime('now') retorna UTC no SQLite — compatível com gmdate() usado no setResetToken
         $stmt = $this->db->prepare("
             SELECT * FROM companies
             WHERE reset_token = :token
-              AND reset_token_expires > CURRENT_TIMESTAMP
+              AND reset_token_expires > datetime('now')
             LIMIT 1
         ");
         $stmt->execute([':token' => $token]);
