@@ -188,7 +188,9 @@ class OrderModel extends BaseModel {
             SELECT
                 marketplace,
                 COUNT(*) as orders,
-                COALESCE(SUM(CASE WHEN status != 'cancelled' AND status != 'returned' THEN total_amount END), 0) as revenue
+                COUNT(*) as total_orders,
+                COALESCE(SUM(CASE WHEN status NOT IN ('cancelled','returned') THEN total_amount END), 0) as revenue,
+                COALESCE(AVG(CASE WHEN status NOT IN ('cancelled','returned') THEN total_amount END), 0) as avg_ticket
             FROM orders
             WHERE tenant_id = :tenant_id
               AND date(order_date) BETWEEN :start AND :end
@@ -222,5 +224,174 @@ class OrderModel extends BaseModel {
             [':tid' => $this->tenantId]
         );
         return array_column($rows, 'marketplace');
+    }
+
+    // ==========================================
+    // KPIs do Dashboard
+    // ==========================================
+    public function getRevenueToday(): array {
+        $today = gmdate('Y-m-d');
+        $sql = "
+            SELECT
+                COUNT(*)  as total_orders,
+                COALESCE(SUM(CASE WHEN status NOT IN ('cancelled','returned') THEN total_amount END), 0) as total_revenue,
+                COALESCE(SUM(CASE WHEN status NOT IN ('cancelled','returned') THEN net_amount END), 0)   as net_revenue,
+                COALESCE(AVG(CASE WHEN status NOT IN ('cancelled','returned') THEN total_amount END), 0) as avg_ticket
+            FROM orders
+            WHERE tenant_id = :tid
+              AND date(order_date) = :today
+        ";
+        $rows = $this->query($sql, [':tid' => $this->tenantId, ':today' => $today]);
+        return $rows[0] ?? ['total_orders' => 0, 'total_revenue' => 0, 'net_revenue' => 0, 'avg_ticket' => 0];
+    }
+
+    public function getRevenueThisWeek(): array {
+        $start = gmdate('Y-m-d', strtotime('monday this week'));
+        $end   = gmdate('Y-m-d');
+        $sql = "
+            SELECT
+                COUNT(*) as total_orders,
+                COALESCE(SUM(CASE WHEN status NOT IN ('cancelled','returned') THEN total_amount END), 0) as total_revenue,
+                COALESCE(SUM(CASE WHEN status NOT IN ('cancelled','returned') THEN net_amount END), 0)   as net_revenue,
+                COALESCE(AVG(CASE WHEN status NOT IN ('cancelled','returned') THEN total_amount END), 0) as avg_ticket
+            FROM orders
+            WHERE tenant_id = :tid
+              AND date(order_date) BETWEEN :start AND :end
+        ";
+        $rows = $this->query($sql, [':tid' => $this->tenantId, ':start' => $start, ':end' => $end]);
+        return $rows[0] ?? ['total_orders' => 0, 'total_revenue' => 0, 'net_revenue' => 0, 'avg_ticket' => 0];
+    }
+
+    public function getRevenueThisMonth(): array {
+        $start = gmdate('Y-m-01');
+        $end   = gmdate('Y-m-d');
+        $sql = "
+            SELECT
+                COUNT(*) as total_orders,
+                COALESCE(SUM(CASE WHEN status NOT IN ('cancelled','returned') THEN total_amount END), 0) as total_revenue,
+                COALESCE(SUM(CASE WHEN status NOT IN ('cancelled','returned') THEN net_amount END), 0)   as net_revenue,
+                COALESCE(AVG(CASE WHEN status NOT IN ('cancelled','returned') THEN total_amount END), 0) as avg_ticket
+            FROM orders
+            WHERE tenant_id = :tid
+              AND date(order_date) BETWEEN :start AND :end
+        ";
+        $rows = $this->query($sql, [':tid' => $this->tenantId, ':start' => $start, ':end' => $end]);
+        return $rows[0] ?? ['total_orders' => 0, 'total_revenue' => 0, 'net_revenue' => 0, 'avg_ticket' => 0];
+    }
+
+    public function getRevenueLastMonth(): array {
+        $start = gmdate('Y-m-01', strtotime('first day of last month'));
+        $end   = gmdate('Y-m-t', strtotime('last day of last month'));
+        $sql = "
+            SELECT
+                COUNT(*) as total_orders,
+                COALESCE(SUM(CASE WHEN status NOT IN ('cancelled','returned') THEN total_amount END), 0) as total_revenue,
+                COALESCE(SUM(CASE WHEN status NOT IN ('cancelled','returned') THEN net_amount END), 0)   as net_revenue
+            FROM orders
+            WHERE tenant_id = :tid
+              AND date(order_date) BETWEEN :start AND :end
+        ";
+        $rows = $this->query($sql, [':tid' => $this->tenantId, ':start' => $start, ':end' => $end]);
+        return $rows[0] ?? ['total_orders' => 0, 'total_revenue' => 0, 'net_revenue' => 0];
+    }
+
+    public function getMonthForecast(): array {
+        // Previsão: pega média diária do mês atual e projeta até o fim do mês
+        $start        = gmdate('Y-m-01');
+        $today        = gmdate('Y-m-d');
+        $daysElapsed  = (int)gmdate('j');
+        $daysInMonth  = (int)gmdate('t');
+        $daysRemaining = $daysInMonth - $daysElapsed;
+
+        $sql = "
+            SELECT
+                COALESCE(SUM(CASE WHEN status NOT IN ('cancelled','returned') THEN total_amount END), 0) as revenue_so_far,
+                COUNT(CASE WHEN status NOT IN ('cancelled','returned') THEN 1 END) as orders_so_far
+            FROM orders
+            WHERE tenant_id = :tid
+              AND date(order_date) BETWEEN :start AND :today
+        ";
+        $rows = $this->query($sql, [':tid' => $this->tenantId, ':start' => $start, ':today' => $today]);
+        $data = $rows[0] ?? [];
+
+        $revenueSoFar = (float)($data['revenue_so_far'] ?? 0);
+        $dailyAvg     = $daysElapsed > 0 ? $revenueSoFar / $daysElapsed : 0;
+        $forecast     = $dailyAvg * $daysInMonth;
+        $progressPct  = $daysInMonth > 0 ? round(($daysElapsed / $daysInMonth) * 100) : 0;
+
+        return [
+            'revenue_so_far' => $revenueSoFar,
+            'forecast'       => round($forecast, 2),
+            'daily_avg'      => round($dailyAvg, 2),   // alias
+            'avg_daily'      => round($dailyAvg, 2),   // alias view
+            'days_elapsed'   => $daysElapsed,
+            'days_in_month'  => $daysInMonth,
+            'days_remaining' => $daysRemaining,
+            'progress_pct'   => $progressPct,
+        ];
+    }
+
+    public function getPeriodComparison(int $days = 30): array {
+        $endCurrent   = gmdate('Y-m-d');
+        $startCurrent = gmdate('Y-m-d', strtotime("-{$days} days"));
+        $endPrev      = gmdate('Y-m-d', strtotime("-{$days} days -1 day"));
+        $startPrev    = gmdate('Y-m-d', strtotime("-" . ($days * 2) . " days"));
+
+        // Período atual
+        $sqlCur = "
+            SELECT
+                COUNT(*) as total_orders,
+                COALESCE(SUM(CASE WHEN status NOT IN ('cancelled','returned') THEN total_amount END), 0) as total_revenue,
+                COALESCE(SUM(CASE WHEN status NOT IN ('cancelled','returned') THEN net_amount   END), 0) as net_revenue,
+                COALESCE(AVG(CASE WHEN status NOT IN ('cancelled','returned') THEN total_amount END), 0) as avg_ticket
+            FROM orders
+            WHERE tenant_id = :tid AND date(order_date) BETWEEN :start AND :end
+        ";
+        $curRows  = $this->query($sqlCur, [':tid' => $this->tenantId, ':start' => $startCurrent, ':end' => $endCurrent]);
+        $prevRows = $this->query($sqlCur, [':tid' => $this->tenantId, ':start' => $startPrev,    ':end' => $endPrev]);
+
+        $current = $curRows[0]  ?? ['total_orders' => 0, 'total_revenue' => 0, 'net_revenue' => 0, 'avg_ticket' => 0];
+        $prev    = $prevRows[0] ?? ['total_orders' => 0, 'total_revenue' => 0, 'net_revenue' => 0, 'avg_ticket' => 0];
+
+        $curRev  = (float)($current['total_revenue'] ?? 0);
+        $prevRev = (float)($prev['total_revenue']    ?? 0);
+        $growth  = $prevRev > 0 ? round((($curRev - $prevRev) / $prevRev) * 100, 1) : 0;
+
+        return [
+            'current'        => $current,
+            'prev'           => $prev,
+            'growth'         => $growth,
+            'revenue_growth' => $growth,
+        ];
+    }
+
+    public function getDailyRevenue(string $startDate, string $endDate): array {
+        $sql = "
+            SELECT
+                date(order_date)  as day,
+                COUNT(*)          as total_orders,
+                COALESCE(SUM(CASE WHEN status NOT IN ('cancelled','returned') THEN total_amount END), 0) as revenue
+            FROM orders
+            WHERE tenant_id = :tid
+              AND date(order_date) BETWEEN :start AND :end
+            GROUP BY date(order_date)
+            ORDER BY day ASC
+        ";
+        return $this->query($sql, [
+            ':tid'   => $this->tenantId,
+            ':start' => $startDate,
+            ':end'   => $endDate,
+        ]);
+    }
+
+    public function getRecentOrders(int $limit = 5): array {
+        $sql = "
+            SELECT id, order_number, customer_name, marketplace, status, total_amount, order_date
+            FROM orders
+            WHERE tenant_id = :tid
+            ORDER BY order_date DESC, id DESC
+            LIMIT :limit
+        ";
+        return $this->query($sql, [':tid' => $this->tenantId, ':limit' => $limit]);
     }
 }
