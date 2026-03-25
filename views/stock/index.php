@@ -1,9 +1,7 @@
-<?php $pageTitle = 'Projeção de Estoque'; ?>
-
-<div class="page-header">
-  <h1>📦 Projeção de Estoque</h1>
-  <p>Previsão de ruptura com base na média de vendas dos últimos dias</p>
-</div>
+<?php
+$pageTitle    = 'Projeção de Estoque';
+$pageSubtitle = 'Previsão de ruptura com base na média de vendas dos últimos 30 dias';
+?>
 
 <!-- LEGENDA -->
 <div class="d-flex gap-16 mb-16" style="flex-wrap:wrap">

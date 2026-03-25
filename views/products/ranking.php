@@ -1,9 +1,7 @@
-<?php $pageTitle = 'Ranking de Produtos'; ?>
-
-<div class="page-header">
-  <h1>🏆 Ranking de Produtos</h1>
-  <p>Seus produtos ordenados por performance</p>
-</div>
+<?php
+$pageTitle    = 'Ranking de Produtos';
+$pageSubtitle = 'Produtos ordenados por performance no período selecionado';
+?>
 
 <!-- FILTROS -->
 <div class="filters-bar">

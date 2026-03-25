@@ -182,12 +182,28 @@
   <!-- ========== MAIN ========== -->
   <div class="main-content">
 
-    <!-- TOPBAR -->
+    <!-- TOPBAR — título da página + ações + avatar -->
     <header class="topbar">
-      <div class="topbar-title">
-        <?= htmlspecialchars($pageTitle ?? APP_NAME) ?>
+      <!-- Lado esquerdo: título + subtítulo -->
+      <div class="topbar-left" style="flex:1;min-width:0;">
+        <div style="font-size:1.05rem;font-weight:700;color:var(--gray-900);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+          <?= htmlspecialchars($pageTitle ?? APP_NAME) ?>
+        </div>
+        <?php if (!empty($pageSubtitle)): ?>
+          <div style="font-size:0.75rem;color:var(--gray-400);font-weight:400;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+            <?= htmlspecialchars($pageSubtitle) ?>
+          </div>
+        <?php endif; ?>
       </div>
-      <div class="topbar-actions" style="display:flex;align-items:center;gap:12px;">
+
+      <!-- Centro/direita: botões de ação da página (opcional) -->
+      <?php if (!empty($pageActions)): ?>
+        <div class="topbar-page-actions" style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+          <?= $pageActions ?>
+        </div>
+      <?php endif; ?>
+
+      <div class="topbar-actions" style="display:flex;align-items:center;gap:12px;flex-shrink:0;">
 
         <!-- Alerta: assinatura próxima do vencimento -->
         <?php if ($daysLeft <= 7 && $daysLeft >= 0 && !$isExpired): ?>
@@ -196,7 +212,7 @@
           </span>
         <?php endif; ?>
 
-        <!-- Foto do usuário (só foto, sem nome) -->
+        <!-- Avatar do usuário (só foto) -->
         <a href="/settings" title="<?= htmlspecialchars($company['name'] ?? '') ?>"
            style="display:flex;align-items:center;text-decoration:none;flex-shrink:0;">
           <?php if (!empty($company['avatar_path']) && file_exists(__DIR__ . '/../../public' . $company['avatar_path'])): ?>

@@ -1,9 +1,7 @@
-<?php $pageTitle = 'Lucratividade'; ?>
-
-<div class="page-header">
-  <h1>💰 Lucratividade</h1>
-  <p>Análise de margem e lucro por produto</p>
-</div>
+<?php
+$pageTitle    = 'Lucratividade';
+$pageSubtitle = 'Análise de margem e lucro por produto no período selecionado';
+?>
 
 <!-- FILTROS -->
 <div class="filters-bar">

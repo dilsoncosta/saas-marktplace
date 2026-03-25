@@ -1,9 +1,7 @@
-<?php $pageTitle = 'Dashboard — Visão de Vendas'; ?>
-
-<div class="page-header">
-  <h1>📊 Dashboard</h1>
-  <p>Visão geral das suas vendas em tempo real</p>
-</div>
+<?php
+$pageTitle    = 'Dashboard';
+$pageSubtitle = 'Visão geral das suas vendas em tempo real';
+?>
 
 <!-- FILTROS DE PERÍODO -->
 <div class="filters-bar">

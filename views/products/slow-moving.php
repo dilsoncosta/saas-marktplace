@@ -1,9 +1,7 @@
-<?php $pageTitle = 'Produtos Parados'; ?>
-
-<div class="page-header">
-  <h1>⏸️ Produtos Parados</h1>
-  <p>Produtos com estoque e sem vendas no período — capital imobilizado</p>
-</div>
+<?php
+$pageTitle    = 'Produtos Parados';
+$pageSubtitle = 'Produtos com estoque e sem vendas no período — capital imobilizado';
+?>
 
 <!-- FILTROS -->
 <div class="filters-bar">

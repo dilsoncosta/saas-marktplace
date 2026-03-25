@@ -1,9 +1,7 @@
-<?php $pageTitle = 'Curva ABC'; ?>
-
-<div class="page-header">
-  <h1>📊 Curva ABC</h1>
-  <p>Classificação automática dos seus produtos por participação na receita</p>
-</div>
+<?php
+$pageTitle    = 'Curva ABC';
+$pageSubtitle = 'Classificação automática por participação na receita';
+?>
 
 <!-- PERÍODO -->
 <div class="filters-bar">

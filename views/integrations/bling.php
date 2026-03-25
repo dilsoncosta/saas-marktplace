@@ -7,23 +7,13 @@ $isConnected   = $integration && $integration['status'] === 'active';
 $isPending     = $integration && $integration['status'] === 'pending';
 $isError       = $integration && $integration['status'] === 'error';
 $isDisconnected = $integration && $integration['status'] === 'disconnected';
-ob_start();
 ?>
 
-<div class="page-header">
-  <div>
-    <h1 class="page-title">
-      <img src="/assets/images/bling-logo.svg" alt="Bling" style="height:28px;vertical-align:middle;margin-right:10px;" onerror="this.style.display='none'">
-      Integração Bling ERP
-    </h1>
-    <p class="page-subtitle">Sincronize pedidos e produtos do Bling automaticamente</p>
-  </div>
-  <div class="page-actions">
-    <a href="/integrations/bling/status" class="btn btn-sm btn-outline" id="btn-refresh-status" title="Verificar status">
-      <i class="fas fa-sync-alt"></i>
-    </a>
-  </div>
-</div>
+<?php
+$pageTitle    = 'Integração Bling ERP';
+$pageSubtitle = 'Sincronize pedidos e produtos do Bling automaticamente';
+$pageActions  = '<a href="/integrations/bling/status" class="btn btn-sm btn-outline" id="btn-refresh-status" title="Verificar status"><i class="fas fa-sync-alt"></i></a>';
+?>
 
 <?php if ($error): ?>
   <div class="alert alert-error"><i class="fas fa-exclamation-circle"></i> <?= htmlspecialchars($error) ?></div>
@@ -506,7 +496,4 @@ function checkStatus() {
 .sync-stat-label { font-size:11px;color:var(--gray-500);margin-top:2px; }
 </style>
 
-<?php
-$pageContent = ob_get_clean();
-require_once __DIR__ . '/../layouts/main.php';
-?>
+

@@ -9,31 +9,64 @@ function sanitize(mixed $input): string {
 }
 
 function render(string $view, array $data = []): void {
-    extract($data);
     $viewPath = __DIR__ . '/../../views/' . $view . '.php';
     if (!file_exists($viewPath)) {
         die("View não encontrada: $viewPath");
     }
-    // Carregar layout
-    $content = function() use ($viewPath, $data) {
-        extract($data);
-        ob_start();
-        include $viewPath;
-        return ob_get_clean();
-    };
 
     // Escolher layout baseado no prefixo da view
     if (str_starts_with($view, 'auth/')) {
-        $pageContent = $content();
+        // Views de auth: captura conteúdo e inclui layout
+        $pageContent = (function() use ($viewPath, $data) {
+            extract($data);
+            ob_start();
+            include $viewPath;
+            return ob_get_clean();
+        })();
         include __DIR__ . '/../../views/layouts/auth.php';
+
     } elseif ($view === 'admin/login') {
         // Login admin tem HTML próprio
-        $content();
+        (function() use ($viewPath, $data) {
+            extract($data);
+            include $viewPath;
+        })();
+
     } elseif (str_starts_with($view, 'admin/')) {
-        $pageContent = $content();
+        $pageContent = (function() use ($viewPath, $data) {
+            extract($data);
+            ob_start();
+            include $viewPath;
+            return ob_get_clean();
+        })();
         include __DIR__ . '/../../views/layouts/admin.php';
+
     } else {
-        $pageContent = $content();
+        // Views normais (main layout):
+        // A view pode usar ob_start()/ob_get_clean() internamente para definir
+        // $pageContent, ou pode simplesmente produzir output direto.
+        // Variáveis de layout ($pageTitle, $pageSubtitle, $pageActions) são
+        // definidas na view e ficam disponíveis via referência ao mesmo escopo.
+
+        // Inicializar variáveis de layout com defaults
+        $pageTitle    = $data['pageTitle']    ?? APP_NAME;
+        $pageSubtitle = $data['pageSubtitle'] ?? '';
+        $pageActions  = $data['pageActions']  ?? '';
+        $pageContent  = '';
+
+        // Incluir a view no escopo atual para que ela possa definir/sobrescrever
+        // $pageTitle, $pageSubtitle, $pageActions e $pageContent
+        extract($data);
+        ob_start();
+        include $viewPath;
+        $viewOutput = ob_get_clean();
+
+        // Se a view usou ob_start()/ob_get_clean() internamente e definiu
+        // $pageContent, usa esse valor; caso contrário usa o output direto.
+        if (empty($pageContent)) {
+            $pageContent = $viewOutput;
+        }
+
         include __DIR__ . '/../../views/layouts/main.php';
     }
 }

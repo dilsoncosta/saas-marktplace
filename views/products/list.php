@@ -1,5 +1,14 @@
 <?php
-$pageTitle = 'Produtos';
+$pageTitle    = 'Produtos';
+$pageSubtitle = 'Gerencie seu catálogo de produtos';
+$pageActions  = '
+  <button class="btn btn-primary btn-sm" onclick="openModal(\"modal-create\")" style="font-size:13px;">
+    <i class="fas fa-plus"></i> Novo Produto
+  </button>
+  <a href="/settings#bling" class="btn btn-secondary btn-sm" style="font-size:13px;">
+    <i class="fas fa-plug"></i> Importar do Bling
+  </a>
+';
 $totalActive   = 0;
 $totalInactive = 0;
 $totalValue    = 0.0;
@@ -10,24 +19,7 @@ foreach ($products as $p) {
     $totalValue += (float)$p['stock_quantity'] * (float)$p['cost_price'];
     if ((int)$p['stock_quantity'] === 0) $totalZeroStock++;
 }
-ob_start();
 ?>
-
-<!-- HEADER — full width, fora de qualquer container -->
-<div class="page-header" style="padding:0;margin-bottom:20px;">
-  <div>
-    <h1 class="page-title"><i class="fas fa-box"></i> Produtos</h1>
-    <p class="page-subtitle">Gerencie seu catálogo de produtos</p>
-  </div>
-  <div class="page-actions">
-    <button class="btn btn-primary" onclick="openModal('modal-create')">
-      <i class="fas fa-plus"></i> Novo Produto
-    </button>
-    <a href="/settings#bling" class="btn btn-secondary">
-      <i class="fas fa-plug"></i> Importar do Bling
-    </a>
-  </div>
-</div>
 
 <!-- MÉTRICAS DO BANCO -->
 <div class="metrics-grid mb-16">
@@ -354,9 +346,6 @@ ob_start();
 
 <!-- ESTILOS DA PÁGINA -->
 <style>
-.page-title  { font-size:1.4rem;font-weight:700;color:var(--gray-900);margin:0 0 4px; }
-.page-subtitle { font-size:0.82rem;color:var(--gray-500);margin:0; }
-.page-actions { display:flex;gap:8px; }
 
 .search-box { position:relative;display:flex;align-items:center; }
 .search-icon { position:absolute;left:10px;color:var(--gray-400);font-size:12px;pointer-events:none; }
@@ -582,7 +571,4 @@ function showToast(msg, type = 'success') {
 document.addEventListener('DOMContentLoaded', () => filterTable());
 </script>
 
-<?php
-$pageContent = ob_get_clean();
-require_once __DIR__ . '/../layouts/main.php';
-?>
+
