@@ -265,6 +265,37 @@ class BlingController {
     }
 
     // ==========================================
+    // POST .../bling/auto-sync
+    // Salva configuração de sincronização automática
+    // ==========================================
+    public function saveAutoSync(): void {
+        $csrf = sanitize($_POST['csrf_token'] ?? '');
+        if (!AuthMiddleware::verifyCsrf($csrf)) {
+            jsonResponse(['error' => 'Token inválido'], 403);
+        }
+
+        $enabled  = (bool)($_POST['enabled']  ?? true);
+        $interval = (int)($_POST['interval']  ?? 60);
+
+        AutoSyncService::saveConfig($this->tenantId, $enabled, $interval);
+
+        jsonResponse([
+            'success' => true,
+            'message' => $enabled
+                ? "✅ Sincronização automática ativada (a cada {$interval} minutos)."
+                : '🔕 Sincronização automática desativada.',
+            'status'  => AutoSyncService::getStatus($this->tenantId),
+        ]);
+    }
+
+    // ==========================================
+    // GET .../bling/auto-sync-status (AJAX)
+    // ==========================================
+    public function autoSyncStatus(): void {
+        jsonResponse(AutoSyncService::getStatus($this->tenantId));
+    }
+
+    // ==========================================
     // Helpers
     // ==========================================
     private function buildSyncSummary(array $results): string {

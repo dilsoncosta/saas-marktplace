@@ -63,6 +63,7 @@ $router->post('/settings/bling/disconnect',  [BlingController::class, 'disconnec
 $router->post('/settings/bling/sync-products', [BlingController::class, 'syncProductsForm']);
 $router->post('/settings/bling/sync-orders',   [BlingController::class, 'syncOrdersForm']);
 $router->get('/settings/bling/status',       [BlingController::class, 'status']);
+$router->post('/settings/bling/auto-sync',   [BlingController::class, 'saveAutoSync']);
 
 // ==========================================
 // Admin — Painel Administrativo
@@ -93,5 +94,7 @@ $router->post('/integrations/bling/sync',            [BlingController::class, 's
 $router->post('/integrations/bling/sync-orders',     [BlingController::class, 'syncOrdersForm']);
 $router->post('/integrations/bling/sync-products',   [BlingController::class, 'syncProductsForm']);
 $router->get('/integrations/bling/status',           [BlingController::class, 'status']);
+$router->post('/integrations/bling/auto-sync',       [BlingController::class, 'saveAutoSync']);
+$router->get('/integrations/bling/auto-sync-status', [BlingController::class, 'autoSyncStatus']);
 
 return $router;

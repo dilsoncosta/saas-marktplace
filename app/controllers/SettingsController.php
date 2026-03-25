@@ -33,7 +33,7 @@ class SettingsController {
             $blingIntegration = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
         } catch (Exception $e) {}
 
-        render('settings/index', compact('company', 'csrf', 'success', 'error', 'pageTitle', 'blingIntegration'));
+        render('settings/index', compact('company', 'csrf', 'success', 'error', 'pageTitle', 'blingIntegration', 'tenantId'));
     }
 
     // ==========================================

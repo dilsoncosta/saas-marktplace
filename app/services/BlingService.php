@@ -332,12 +332,13 @@ class BlingService {
         }
 
         if ($statusCode === 429) {
-            // Rate limit — esperar 1 segundo e tentar novamente
-            sleep(1);
-            if ($retry < 3) {
+            // Rate limit — backoff exponencial: 2s, 4s, 8s
+            $wait = (int)pow(2, $retry + 1);
+            sleep($wait);
+            if ($retry < 4) {
                 return $this->request($method, $url, $body, $retry + 1);
             }
-            throw new RuntimeException('Rate limit da API Bling atingido.');
+            throw new RuntimeException('Rate limit da API Bling atingido após várias tentativas.');
         }
 
         $data = json_decode($responseBody, true);

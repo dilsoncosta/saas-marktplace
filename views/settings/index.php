@@ -279,30 +279,117 @@
           </div>
         </div>
 
-        <!-- INFO: Sincronização automática -->
+        <!-- PAINEL: Sincronização Automática -->
+        <?php $asStatus = AutoSyncService::getStatus($tenantId); ?>
         <div style="background:#fafafa;border:1px solid var(--gray-200);border-radius:10px;padding:14px 16px;margin-bottom:16px;font-size:12px;color:var(--gray-600);">
-          <div style="font-weight:700;color:var(--gray-700);margin-bottom:8px;font-size:13px;"><i class="fas fa-clock" style="color:var(--primary)"></i> Sincronização Automática</div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-            <div>
-              <div style="font-weight:600;color:var(--gray-700);margin-bottom:2px;">✅ O que é sincronizado</div>
-              <div>• Produtos (nome, SKU, preço, estoque, categoria)</div>
-              <div>• Pedidos + <strong>itens do pedido</strong> (produto, qtd, preço)</div>
-              <div>• Status dos pedidos (cancelado, entregue, etc.)</div>
-              <div>• Marketplace detectado automaticamente</div>
+
+          <!-- Cabeçalho com toggle -->
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+            <div style="font-weight:700;color:var(--gray-700);font-size:13px;">
+              <i class="fas fa-robot" style="color:var(--primary)"></i> Sincronização Automática
             </div>
-            <div>
-              <div style="font-weight:600;color:var(--gray-700);margin-bottom:2px;">⏱ Frequência</div>
-              <div>• <strong>Manual</strong> — clique nos botões abaixo</div>
-              <div>• 1ª sync: últimos 60 dias de pedidos</div>
-              <div>• Syncs seguintes: últimos 3 dias</div>
-              <div style="margin-top:6px;color:var(--warning);font-weight:600;">⚠️ Cron automático: não configurado</div>
-              <div>Configure no servidor: <code style="background:var(--gray-100);padding:1px 5px;border-radius:3px;">0 * * * * curl /integrations/bling/sync</code></div>
+            <!-- Badge de status ao vivo -->
+            <div id="as-badge" style="display:flex;align-items:center;gap:6px;">
+              <?php if ($asStatus['running']): ?>
+                <span style="display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:20px;background:#eff6ff;color:#2563eb;font-size:11px;font-weight:600;">
+                  <i class="fas fa-circle-notch fa-spin" style="font-size:9px;"></i> Sincronizando agora...
+                </span>
+              <?php elseif ($asStatus['enabled']): ?>
+                <span style="display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:20px;background:#f0fdf4;color:#16a34a;font-size:11px;font-weight:600;">
+                  <i class="fas fa-circle" style="font-size:7px;"></i> Ativa
+                </span>
+              <?php else: ?>
+                <span style="display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:20px;background:#fef9c3;color:#92400e;font-size:11px;font-weight:600;">
+                  <i class="fas fa-pause-circle" style="font-size:9px;"></i> Pausada
+                </span>
+              <?php endif; ?>
             </div>
           </div>
-          <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--gray-200);color:var(--warning);font-size:11px;">
-            <strong>Importante:</strong> A sincronização de pedidos busca os detalhes de cada pedido individualmente para obter os itens (produtos vendidos). Isso pode levar alguns minutos para muitos pedidos.
+
+          <!-- Info rápida -->
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px;">
+            <div style="background:#fff;border:1px solid var(--gray-200);border-radius:8px;padding:10px 12px;">
+              <div style="font-weight:600;color:var(--gray-700);margin-bottom:6px;font-size:11px;text-transform:uppercase;letter-spacing:.5px;">O que é sincronizado</div>
+              <div style="display:flex;flex-direction:column;gap:3px;">
+                <span><i class="fas fa-check" style="color:var(--success);margin-right:4px;font-size:9px;"></i> Produtos (SKU, preço, estoque, categoria)</span>
+                <span><i class="fas fa-check" style="color:var(--success);margin-right:4px;font-size:9px;"></i> Pedidos + itens (produto, qtd, preço)</span>
+                <span><i class="fas fa-check" style="color:var(--success);margin-right:4px;font-size:9px;"></i> Status e marketplace</span>
+              </div>
+            </div>
+            <div style="background:#fff;border:1px solid var(--gray-200);border-radius:8px;padding:10px 12px;">
+              <div style="font-weight:600;color:var(--gray-700);margin-bottom:6px;font-size:11px;text-transform:uppercase;letter-spacing:.5px;">Próxima execução</div>
+              <div id="as-next-run" style="font-weight:700;color:var(--primary);font-size:13px;margin-bottom:4px;">
+                <?php if ($asStatus['running']): ?>
+                  <i class="fas fa-circle-notch fa-spin"></i> Em execução
+                <?php elseif (!$asStatus['enabled']): ?>
+                  <span style="color:var(--gray-400);">Desativada</span>
+                <?php elseif ($asStatus['last_run']): ?>
+                  <?= date('d/m H:i', strtotime($asStatus['next_run'])) ?>
+                <?php else: ?>
+                  <span style="color:var(--success);">Em breve</span>
+                <?php endif; ?>
+              </div>
+              <?php if ($asStatus['last_run']): ?>
+                <div style="color:var(--gray-400);font-size:11px;">
+                  Última: <?= date('d/m H:i', strtotime($asStatus['last_run'])) ?>
+                </div>
+              <?php endif; ?>
+            </div>
           </div>
-        </div>
+
+          <!-- Motor: PM2 -->
+          <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:8px 12px;margin-bottom:14px;display:flex;align-items:center;gap:8px;font-size:11px;color:#166534;">
+            <i class="fas fa-server" style="color:#16a34a;"></i>
+            <span><strong>Motor:</strong> PM2 (processo permanente no servidor) — roda automaticamente, reinicia sozinho em caso de falha, sem depender de requisições HTTP.</span>
+          </div>
+
+          <!-- Controles -->
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+
+            <!-- Toggle ativo/inativo -->
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;user-select:none;">
+              <div style="position:relative;display:inline-block;width:40px;height:22px;">
+                <input type="checkbox" id="as-toggle" <?= $asStatus['enabled'] ? 'checked' : '' ?>
+                       onchange="autoSyncToggle()"
+                       style="opacity:0;width:0;height:0;position:absolute;">
+                <span id="as-slider" style="
+                  position:absolute;top:0;left:0;right:0;bottom:0;
+                  background:<?= $asStatus['enabled'] ? 'var(--primary)' : 'var(--gray-300)' ?>;
+                  border-radius:22px;transition:.3s;cursor:pointer;
+                ">
+                  <span style="
+                    position:absolute;content:'';height:16px;width:16px;left:<?= $asStatus['enabled'] ? '21px' : '3px' ?>;bottom:3px;
+                    background:white;border-radius:50%;transition:.3s;
+                    display:block;
+                  " id="as-knob"></span>
+                </span>
+              </div>
+              <span style="font-size:12px;font-weight:600;color:var(--gray-700);" id="as-toggle-label">
+                <?= $asStatus['enabled'] ? 'Auto-sync ativo' : 'Auto-sync inativo' ?>
+              </span>
+            </label>
+
+            <!-- Intervalo -->
+            <div style="display:flex;align-items:center;gap:6px;margin-left:auto;">
+              <span style="font-size:11px;color:var(--gray-500);">A cada</span>
+              <select id="as-interval" onchange="autoSyncSave()"
+                      style="padding:4px 8px;border:1px solid var(--gray-300);border-radius:6px;font-size:12px;background:#fff;cursor:pointer;">
+                <option value="15"  <?= $asStatus['interval'] == 15  ? 'selected' : '' ?>>15 min</option>
+                <option value="30"  <?= $asStatus['interval'] == 30  ? 'selected' : '' ?>>30 min</option>
+                <option value="60"  <?= $asStatus['interval'] == 60  ? 'selected' : '' ?>>1 hora</option>
+                <option value="120" <?= $asStatus['interval'] == 120 ? 'selected' : '' ?>>2 horas</option>
+                <option value="360" <?= $asStatus['interval'] == 360 ? 'selected' : '' ?>>6 horas</option>
+                <option value="720" <?= $asStatus['interval'] == 720 ? 'selected' : '' ?>>12 horas</option>
+              </select>
+            </div>
+
+            <!-- Feedback salvar -->
+            <span id="as-save-msg" style="font-size:11px;color:var(--success);display:none;">
+              <i class="fas fa-check"></i> Salvo
+            </span>
+          </div>
+
+        </div><!-- /auto-sync panel -->
 
         <!-- Sincronização AJAX — sem travar a página -->
         <div id="sync-status" style="display:none;background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:12px 16px;margin-bottom:16px;font-size:13px;color:#1d4ed8;">
@@ -562,4 +649,88 @@ async function doSync(type) {
     if (btnOrd)  btnOrd.disabled  = false;
   }
 }
+
+// ==========================================
+// Auto-Sync: toggle e salvar configuração
+// ==========================================
+const asCsrf = document.getElementById('sync-csrf')?.value || '';
+
+function autoSyncToggle() {
+  const toggle = document.getElementById('as-toggle');
+  const slider = document.getElementById('as-slider');
+  const knob   = document.getElementById('as-knob');
+  const label  = document.getElementById('as-toggle-label');
+
+  if (toggle.checked) {
+    slider.style.background = 'var(--primary)';
+    knob.style.left         = '21px';
+    label.textContent       = 'Auto-sync ativo';
+  } else {
+    slider.style.background = 'var(--gray-300)';
+    knob.style.left         = '3px';
+    label.textContent       = 'Auto-sync inativo';
+  }
+  autoSyncSave();
+}
+
+async function autoSyncSave() {
+  const enabled  = document.getElementById('as-toggle')?.checked ? '1' : '0';
+  const interval = document.getElementById('as-interval')?.value || '60';
+  const msg      = document.getElementById('as-save-msg');
+
+  try {
+    const fd = new FormData();
+    fd.append('csrf_token', asCsrf);
+    fd.append('enabled',    enabled);
+    fd.append('interval',   interval);
+
+    const res  = await fetch('/settings/bling/auto-sync', { method: 'POST', body: fd });
+    const data = await res.json();
+
+    if (data.success) {
+      // Atualizar próxima execução
+      const nr = data.status?.next_run;
+      const el = document.getElementById('as-next-run');
+      if (el && nr) {
+        if (enabled === '0') {
+          el.innerHTML = '<span style="color:var(--gray-400);">Desativada</span>';
+        } else {
+          // Formatar data
+          const d = new Date(nr.replace(' ', 'T'));
+          if (!isNaN(d)) {
+            el.textContent = d.toLocaleDateString('pt-BR', {day:'2-digit',month:'2-digit'}) + ' ' + d.toLocaleTimeString('pt-BR', {hour:'2-digit',minute:'2-digit'});
+          } else {
+            el.textContent = 'Na próxima requisição';
+          }
+        }
+      }
+      // Feedback visual
+      if (msg) {
+        msg.style.display = 'inline';
+        setTimeout(() => { msg.style.display = 'none'; }, 2500);
+      }
+    }
+  } catch (e) { /* silencioso */ }
+}
+
+// Atualizar badge de status a cada 15s enquanto estiver sincronizando
+setInterval(async () => {
+  try {
+    const res  = await fetch('/integrations/bling/auto-sync-status');
+    const data = await res.json();
+    const badge = document.getElementById('as-badge');
+    if (!badge) return;
+
+    if (data.running) {
+      badge.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:20px;background:#eff6ff;color:#2563eb;font-size:11px;font-weight:600;">
+        <i class="fas fa-circle-notch fa-spin" style="font-size:9px;"></i> Sincronizando agora...</span>`;
+    } else if (data.enabled) {
+      badge.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:20px;background:#f0fdf4;color:#16a34a;font-size:11px;font-weight:600;">
+        <i class="fas fa-circle" style="font-size:7px;"></i> Ativa</span>`;
+    } else {
+      badge.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:20px;background:#fef9c3;color:#92400e;font-size:11px;font-weight:600;">
+        <i class="fas fa-pause-circle" style="font-size:9px;"></i> Pausada</span>`;
+    }
+  } catch(e) {}
+}, 15000);
 </script>
