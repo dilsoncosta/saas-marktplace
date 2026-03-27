@@ -43,6 +43,15 @@ $router->get('/orders/show',       [OrdersController::class, 'show']);
 $router->get('/api/orders',        [OrdersController::class, 'apiList']);
 
 // ==========================================
+// Customers — Módulo de Clientes
+// ==========================================
+$router->get('/customers',         [CustomersController::class, 'index']);
+$router->get('/customers/show',    [CustomersController::class, 'show']);
+$router->post('/customers/create', [CustomersController::class, 'create']);
+$router->post('/customers/update', [CustomersController::class, 'update']);
+$router->post('/customers/delete', [CustomersController::class, 'delete']);
+
+// ==========================================
 // Profitability & Stock
 // ==========================================
 $router->get('/profitability',     [ProfitabilityController::class, 'index']);

@@ -331,11 +331,13 @@ class OrderModel extends BaseModel {
         ];
     }
 
-    public function getPeriodComparison(int $days = 30): array {
-        $endCurrent   = gmdate('Y-m-d');
-        $startCurrent = gmdate('Y-m-d', strtotime("-{$days} days"));
-        $endPrev      = gmdate('Y-m-d', strtotime("-{$days} days -1 day"));
-        $startPrev    = gmdate('Y-m-d', strtotime("-" . ($days * 2) . " days"));
+    public function getPeriodComparison(int $days = 30, string $startDate = '', string $endDate = ''): array {
+        $endCurrent   = $endDate   ?: gmdate('Y-m-d');
+        $startCurrent = $startDate ?: gmdate('Y-m-d', strtotime("-{$days} days"));
+        // Período anterior: mesma duração, imediatamente antes
+        $diffSec  = strtotime($endCurrent) - strtotime($startCurrent);
+        $endPrev  = gmdate('Y-m-d', strtotime($startCurrent) - 86400);
+        $startPrev = gmdate('Y-m-d', strtotime($endPrev) - $diffSec);
 
         // Período atual
         $sqlCur = "

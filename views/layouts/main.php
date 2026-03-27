@@ -135,6 +135,9 @@
       <a href="/orders" class="nav-item <?= isActive('/orders') ?>">
         <i class="fas fa-shopping-cart nav-icon"></i> Pedidos
       </a>
+      <a href="/customers" class="nav-item <?= isActive('/customers') ?>">
+        <i class="fas fa-users nav-icon"></i> Clientes
+      </a>
       <a href="/products" class="nav-item <?= isActive('/products', true) ?>">
         <i class="fas fa-box nav-icon"></i> Produtos
       </a>

@@ -129,9 +129,9 @@ function marketplaceBadge(string $marketplace): string {
 }
 
 function stockStatus(int $days): array {
-    if ($days >= 9999) return ['label' => 'Sem Venda', 'class' => 'status-grey', 'icon' => '⚪'];
-    if ($days < 7)     return ['label' => 'Crítico',   'class' => 'status-red',  'icon' => '🔴'];
-    if ($days <= 15)   return ['label' => 'Atenção',   'class' => 'status-yellow', 'icon' => '🟡'];
+    if ($days >= 9999) return ['label' => 'Sem Venda', 'class' => 'status-grey',   'icon' => '⚪'];
+    if ($days < 15)    return ['label' => 'Crítico',   'class' => 'status-red',    'icon' => '🔴'];
+    if ($days <= 30)   return ['label' => 'Atenção',   'class' => 'status-yellow', 'icon' => '🟡'];
     return ['label' => 'Saudável', 'class' => 'status-green', 'icon' => '🟢'];
 }
 

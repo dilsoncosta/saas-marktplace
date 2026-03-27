@@ -114,12 +114,12 @@ class BlingSync {
     private function upsertProduct(array $bp): string {
         $sku       = $bp['codigo']      ?? ('BLING-' . $bp['id']);
         $name      = $bp['nome']        ?? 'Sem nome';
-        $cost      = (float)($bp['preco'] ?? 0); // Bling chama de preco o valor de venda
-        $salePrice = (float)($bp['preco'] ?? 0);
+        $salePrice = (float)($bp['preco'] ?? 0); // Bling: preco = preço de venda
 
-        // Tentar pegar custo real de campos opcionais
-        if (!empty($bp['custoMedio']))         $cost = (float)$bp['custoMedio'];
-        elseif (!empty($bp['precoCusto']))     $cost = (float)$bp['precoCusto'];
+        // Custo: tentar campos específicos de custo, senão 0 (não usar preco de venda como custo)
+        $cost = 0.0;
+        if (!empty($bp['custoMedio']))     $cost = (float)$bp['custoMedio'];
+        elseif (!empty($bp['precoCusto'])) $cost = (float)$bp['precoCusto'];
 
         $stock    = 0;
         if (!empty($bp['estoque']['saldoVirtualTotal'])) {
@@ -198,14 +198,14 @@ class BlingSync {
         $stats = ['processed' => 0, 'created' => 0, 'updated' => 0, 'skipped' => 0];
 
         // Lógica de datas:
-        // - Se nunca sincronizou: busca do dia atual até 2 meses atrás
+        // - Se nunca sincronizou: busca do dia atual até 6 meses atrás
         // - Se já sincronizou antes: busca apenas últimos 3 dias
         // - Se data manual informada: usa ela
         if (!$dataInicio) {
             $integration = $this->bling->getIntegration();
             if (empty($integration['last_sync_orders'])) {
-                // Primeira sincronização: 2 meses atrás
-                $dataInicio = date('Y-m-d', strtotime('-60 days'));
+                // Primeira sincronização: 6 meses atrás
+                $dataInicio = date('Y-m-d', strtotime('-180 days'));
             } else {
                 // Sincronizações seguintes: últimos 3 dias (com margem de segurança)
                 $dataInicio = date('Y-m-d', strtotime('-3 days'));

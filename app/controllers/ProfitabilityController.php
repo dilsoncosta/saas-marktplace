@@ -1,6 +1,6 @@
 <?php
 // ============================================
-// Controller: Profitability & Stock
+// Controller: Profitability
 // ============================================
 
 class ProfitabilityController {
@@ -18,11 +18,14 @@ class ProfitabilityController {
 
     // GET /profitability
     public function index(): void {
-        $period  = sanitize($_GET['period'] ?? '30');
-        $page    = max(1, (int)($_GET['page'] ?? 1));
-        $perPage = 50;
+        $period      = sanitize($_GET['period']  ?? '30');
+        $sortMargin  = sanitize($_GET['margin']  ?? '');   // 'desc' | 'asc'
+        $search      = sanitize($_GET['search']  ?? '');
+        $page        = max(1, (int)($_GET['page'] ?? 1));
+        $perPage     = 50;
 
         if (!in_array($period, ['7', '30', '90', '180'])) $period = '30';
+        if (!in_array($sortMargin, ['', 'desc', 'asc']))   $sortMargin = '';
 
         $endDate   = date('Y-m-d');
         $startDate = date('Y-m-d', strtotime("-{$period} days"));
@@ -30,12 +33,7 @@ class ProfitabilityController {
         $allProducts = $this->productModel->getProfitability($startDate, $endDate);
         $company     = AuthMiddleware::getCompany();
 
-        // Detectar se está usando fallback (sem order_items reais)
-        $isFallback = !empty($allProducts) && ($allProducts[0]['total_qty'] ?? 0) == ($allProducts[0]['stock_quantity'] ?? -1)
-                      || (empty($allProducts) ? false : isset($allProducts[0]['sale_price']) && ($allProducts[0]['gross_revenue'] ?? 0) == round(($allProducts[0]['total_qty'] ?? 0) * ($allProducts[0]['sale_price'] ?? 0), 2));
-
-        // Mais simples: checar se algum item tem sale_price como dado auxiliar
-        // Se total_qty == stock_quantity → é fallback
+        // Detectar fallback (sem order_items reais)
         if (!empty($allProducts)) {
             $first = $allProducts[0];
             $isFallback = isset($first['sale_price']) &&
@@ -44,7 +42,7 @@ class ProfitabilityController {
             $isFallback = false;
         }
 
-        // Resumo geral (sobre todos os produtos)
+        // Resumo geral (sobre TODOS, antes de filtros)
         $totalRevenue = array_sum(array_column($allProducts, 'gross_revenue'));
         $totalCost    = array_sum(array_column($allProducts, 'cogs'));
         $totalProfit  = array_sum(array_column($allProducts, 'gross_profit'));
@@ -55,7 +53,25 @@ class ProfitabilityController {
         $lowMargin   = array_filter($allProducts, fn($p) => $p['gross_margin_pct'] < 20 && $p['gross_margin_pct'] >= 0);
         $negMargin   = array_filter($allProducts, fn($p) => $p['gross_margin_pct'] < 0);
 
-        // Paginação
+        // --- Filtros sobre os dados ---
+
+        // Busca por nome ou código (SKU)
+        if ($search !== '') {
+            $searchLower = mb_strtolower($search);
+            $allProducts = array_values(array_filter($allProducts, function($p) use ($searchLower) {
+                return str_contains(mb_strtolower($p['name'] ?? ''), $searchLower)
+                    || str_contains(mb_strtolower($p['sku']  ?? ''), $searchLower);
+            }));
+        }
+
+        // Ordenação por margem
+        if ($sortMargin === 'desc') {
+            usort($allProducts, fn($a, $b) => $b['gross_margin_pct'] <=> $a['gross_margin_pct']);
+        } elseif ($sortMargin === 'asc') {
+            usort($allProducts, fn($a, $b) => $a['gross_margin_pct'] <=> $b['gross_margin_pct']);
+        }
+
+        // Paginação (após filtros)
         $total      = count($allProducts);
         $totalPages = max(1, (int)ceil($total / $perPage));
         $products   = array_slice($allProducts, ($page - 1) * $perPage, $perPage);
@@ -65,40 +81,8 @@ class ProfitabilityController {
             'totalRevenue', 'totalCost', 'totalProfit', 'avgMargin',
             'topProducts', 'lowMargin', 'negMargin',
             'startDate', 'endDate',
-            'isFallback', 'page', 'totalPages', 'total', 'perPage'
-        ));
-    }
-}
-
-// ============================================
-// Controller: Stock Projection
-// ============================================
-
-class StockController {
-
-    private ProductModel $productModel;
-    private int $tenantId;
-
-    public function __construct() {
-        AuthMiddleware::require();
-        $this->tenantId     = AuthMiddleware::getTenantId();
-        $this->productModel = new ProductModel($this->tenantId);
-    }
-
-    // GET /stock
-    public function index(): void {
-        $products = $this->productModel->getStockProjection();
-        $summary  = $this->productModel->getStockSummary();
-        $company  = AuthMiddleware::getCompany();
-
-        // Classificar por criticidade
-        $critical  = array_filter($products, fn($p) => $p['days_remaining'] < 7 && $p['days_remaining'] < 9999);
-        $warning   = array_filter($products, fn($p) => $p['days_remaining'] >= 7 && $p['days_remaining'] <= 15);
-        $healthy   = array_filter($products, fn($p) => $p['days_remaining'] > 15 || $p['days_remaining'] >= 9999);
-
-        render('stock/index', compact(
-            'products', 'summary', 'company',
-            'critical', 'warning', 'healthy'
+            'isFallback', 'page', 'totalPages', 'total', 'perPage',
+            'sortMargin', 'search'
         ));
     }
 }

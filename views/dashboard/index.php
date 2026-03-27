@@ -69,7 +69,7 @@ $pageSubtitle = 'Visão geral das suas vendas em tempo real';
 
   <!-- Pedidos período -->
   <div class="metric-card fade-in">
-    <div class="metric-label"><i class="fas fa-shopping-cart" style="color:var(--primary)"></i> Pedidos (<?= $period ?>d)</div>
+    <div class="metric-label"><i class="fas fa-shopping-cart" style="color:var(--primary)"></i> Pedidos (<?= $period === 'custom' ? $diffDays : $period ?>d)</div>
     <div class="metric-value"><?= formatNumber((float)($comparison['current']['total_orders'] ?? 0)) ?></div>
     <div class="metric-sub">
       <?= growthIcon((float)($comparison['growth'] ?? 0)) ?> vs período anterior
