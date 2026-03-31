@@ -233,16 +233,17 @@ class OrderModel extends BaseModel {
         $today = gmdate('Y-m-d');
         $sql = "
             SELECT
-                COUNT(*)  as total_orders,
-                COALESCE(SUM(CASE WHEN status NOT IN ('cancelled','returned') THEN total_amount END), 0) as total_revenue,
-                COALESCE(SUM(CASE WHEN status NOT IN ('cancelled','returned') THEN net_amount END), 0)   as net_revenue,
-                COALESCE(AVG(CASE WHEN status NOT IN ('cancelled','returned') THEN total_amount END), 0) as avg_ticket
+                COUNT(*) as total_orders,
+                COUNT(CASE WHEN status = 'completed' THEN 1 END) as completed_orders,
+                COALESCE(SUM(CASE WHEN status = 'completed' THEN total_amount END), 0) as total_revenue,
+                COALESCE(SUM(CASE WHEN status = 'completed' THEN net_amount END), 0)   as net_revenue,
+                COALESCE(AVG(CASE WHEN status = 'completed' THEN total_amount END), 0) as avg_ticket
             FROM orders
             WHERE tenant_id = :tid
               AND date(order_date) = :today
         ";
         $rows = $this->query($sql, [':tid' => $this->tenantId, ':today' => $today]);
-        return $rows[0] ?? ['total_orders' => 0, 'total_revenue' => 0, 'net_revenue' => 0, 'avg_ticket' => 0];
+        return $rows[0] ?? ['total_orders' => 0, 'completed_orders' => 0, 'total_revenue' => 0, 'net_revenue' => 0, 'avg_ticket' => 0];
     }
 
     public function getRevenueThisWeek(): array {
@@ -251,15 +252,16 @@ class OrderModel extends BaseModel {
         $sql = "
             SELECT
                 COUNT(*) as total_orders,
-                COALESCE(SUM(CASE WHEN status NOT IN ('cancelled','returned') THEN total_amount END), 0) as total_revenue,
-                COALESCE(SUM(CASE WHEN status NOT IN ('cancelled','returned') THEN net_amount END), 0)   as net_revenue,
-                COALESCE(AVG(CASE WHEN status NOT IN ('cancelled','returned') THEN total_amount END), 0) as avg_ticket
+                COUNT(CASE WHEN status = 'completed' THEN 1 END) as completed_orders,
+                COALESCE(SUM(CASE WHEN status = 'completed' THEN total_amount END), 0) as total_revenue,
+                COALESCE(SUM(CASE WHEN status = 'completed' THEN net_amount END), 0)   as net_revenue,
+                COALESCE(AVG(CASE WHEN status = 'completed' THEN total_amount END), 0) as avg_ticket
             FROM orders
             WHERE tenant_id = :tid
               AND date(order_date) BETWEEN :start AND :end
         ";
         $rows = $this->query($sql, [':tid' => $this->tenantId, ':start' => $start, ':end' => $end]);
-        return $rows[0] ?? ['total_orders' => 0, 'total_revenue' => 0, 'net_revenue' => 0, 'avg_ticket' => 0];
+        return $rows[0] ?? ['total_orders' => 0, 'completed_orders' => 0, 'total_revenue' => 0, 'net_revenue' => 0, 'avg_ticket' => 0];
     }
 
     public function getRevenueThisMonth(): array {
@@ -268,15 +270,16 @@ class OrderModel extends BaseModel {
         $sql = "
             SELECT
                 COUNT(*) as total_orders,
-                COALESCE(SUM(CASE WHEN status NOT IN ('cancelled','returned') THEN total_amount END), 0) as total_revenue,
-                COALESCE(SUM(CASE WHEN status NOT IN ('cancelled','returned') THEN net_amount END), 0)   as net_revenue,
-                COALESCE(AVG(CASE WHEN status NOT IN ('cancelled','returned') THEN total_amount END), 0) as avg_ticket
+                COUNT(CASE WHEN status = 'completed' THEN 1 END) as completed_orders,
+                COALESCE(SUM(CASE WHEN status = 'completed' THEN total_amount END), 0) as total_revenue,
+                COALESCE(SUM(CASE WHEN status = 'completed' THEN net_amount END), 0)   as net_revenue,
+                COALESCE(AVG(CASE WHEN status = 'completed' THEN total_amount END), 0) as avg_ticket
             FROM orders
             WHERE tenant_id = :tid
               AND date(order_date) BETWEEN :start AND :end
         ";
         $rows = $this->query($sql, [':tid' => $this->tenantId, ':start' => $start, ':end' => $end]);
-        return $rows[0] ?? ['total_orders' => 0, 'total_revenue' => 0, 'net_revenue' => 0, 'avg_ticket' => 0];
+        return $rows[0] ?? ['total_orders' => 0, 'completed_orders' => 0, 'total_revenue' => 0, 'net_revenue' => 0, 'avg_ticket' => 0];
     }
 
     public function getRevenueLastMonth(): array {
@@ -285,28 +288,29 @@ class OrderModel extends BaseModel {
         $sql = "
             SELECT
                 COUNT(*) as total_orders,
-                COALESCE(SUM(CASE WHEN status NOT IN ('cancelled','returned') THEN total_amount END), 0) as total_revenue,
-                COALESCE(SUM(CASE WHEN status NOT IN ('cancelled','returned') THEN net_amount END), 0)   as net_revenue
+                COUNT(CASE WHEN status = 'completed' THEN 1 END) as completed_orders,
+                COALESCE(SUM(CASE WHEN status = 'completed' THEN total_amount END), 0) as total_revenue,
+                COALESCE(SUM(CASE WHEN status = 'completed' THEN net_amount END), 0)   as net_revenue
             FROM orders
             WHERE tenant_id = :tid
               AND date(order_date) BETWEEN :start AND :end
         ";
         $rows = $this->query($sql, [':tid' => $this->tenantId, ':start' => $start, ':end' => $end]);
-        return $rows[0] ?? ['total_orders' => 0, 'total_revenue' => 0, 'net_revenue' => 0];
+        return $rows[0] ?? ['total_orders' => 0, 'completed_orders' => 0, 'total_revenue' => 0, 'net_revenue' => 0];
     }
 
     public function getMonthForecast(): array {
-        // Previsão: pega média diária do mês atual e projeta até o fim do mês
-        $start        = gmdate('Y-m-01');
-        $today        = gmdate('Y-m-d');
-        $daysElapsed  = (int)gmdate('j');
-        $daysInMonth  = (int)gmdate('t');
+        // Previsão: pega média diária do mês atual (apenas pedidos concluídos) e projeta até fim do mês
+        $start         = gmdate('Y-m-01');
+        $today         = gmdate('Y-m-d');
+        $daysElapsed   = (int)gmdate('j');
+        $daysInMonth   = (int)gmdate('t');
         $daysRemaining = $daysInMonth - $daysElapsed;
 
         $sql = "
             SELECT
-                COALESCE(SUM(CASE WHEN status NOT IN ('cancelled','returned') THEN total_amount END), 0) as revenue_so_far,
-                COUNT(CASE WHEN status NOT IN ('cancelled','returned') THEN 1 END) as orders_so_far
+                COALESCE(SUM(CASE WHEN status = 'completed' THEN total_amount END), 0) as revenue_so_far,
+                COUNT(CASE WHEN status = 'completed' THEN 1 END) as orders_so_far
             FROM orders
             WHERE tenant_id = :tid
               AND date(order_date) BETWEEN :start AND :today
@@ -322,8 +326,8 @@ class OrderModel extends BaseModel {
         return [
             'revenue_so_far' => $revenueSoFar,
             'forecast'       => round($forecast, 2),
-            'daily_avg'      => round($dailyAvg, 2),   // alias
-            'avg_daily'      => round($dailyAvg, 2),   // alias view
+            'daily_avg'      => round($dailyAvg, 2),
+            'avg_daily'      => round($dailyAvg, 2),
             'days_elapsed'   => $daysElapsed,
             'days_in_month'  => $daysInMonth,
             'days_remaining' => $daysRemaining,
@@ -339,21 +343,22 @@ class OrderModel extends BaseModel {
         $endPrev  = gmdate('Y-m-d', strtotime($startCurrent) - 86400);
         $startPrev = gmdate('Y-m-d', strtotime($endPrev) - $diffSec);
 
-        // Período atual
+        // Período atual — considera apenas pedidos com status 'completed' (atendido)
         $sqlCur = "
             SELECT
                 COUNT(*) as total_orders,
-                COALESCE(SUM(CASE WHEN status NOT IN ('cancelled','returned') THEN total_amount END), 0) as total_revenue,
-                COALESCE(SUM(CASE WHEN status NOT IN ('cancelled','returned') THEN net_amount   END), 0) as net_revenue,
-                COALESCE(AVG(CASE WHEN status NOT IN ('cancelled','returned') THEN total_amount END), 0) as avg_ticket
+                COUNT(CASE WHEN status = 'completed' THEN 1 END) as completed_orders,
+                COALESCE(SUM(CASE WHEN status = 'completed' THEN total_amount END), 0) as total_revenue,
+                COALESCE(SUM(CASE WHEN status = 'completed' THEN net_amount   END), 0) as net_revenue,
+                COALESCE(AVG(CASE WHEN status = 'completed' THEN total_amount END), 0) as avg_ticket
             FROM orders
             WHERE tenant_id = :tid AND date(order_date) BETWEEN :start AND :end
         ";
         $curRows  = $this->query($sqlCur, [':tid' => $this->tenantId, ':start' => $startCurrent, ':end' => $endCurrent]);
         $prevRows = $this->query($sqlCur, [':tid' => $this->tenantId, ':start' => $startPrev,    ':end' => $endPrev]);
 
-        $current = $curRows[0]  ?? ['total_orders' => 0, 'total_revenue' => 0, 'net_revenue' => 0, 'avg_ticket' => 0];
-        $prev    = $prevRows[0] ?? ['total_orders' => 0, 'total_revenue' => 0, 'net_revenue' => 0, 'avg_ticket' => 0];
+        $current = $curRows[0]  ?? ['total_orders' => 0, 'completed_orders' => 0, 'total_revenue' => 0, 'net_revenue' => 0, 'avg_ticket' => 0];
+        $prev    = $prevRows[0] ?? ['total_orders' => 0, 'completed_orders' => 0, 'total_revenue' => 0, 'net_revenue' => 0, 'avg_ticket' => 0];
 
         $curRev  = (float)($current['total_revenue'] ?? 0);
         $prevRev = (float)($prev['total_revenue']    ?? 0);
@@ -372,7 +377,9 @@ class OrderModel extends BaseModel {
             SELECT
                 date(order_date)  as day,
                 COUNT(*)          as total_orders,
-                COALESCE(SUM(CASE WHEN status NOT IN ('cancelled','returned') THEN total_amount END), 0) as revenue
+                COUNT(CASE WHEN status = 'completed' THEN 1 END) as completed_orders,
+                COALESCE(SUM(CASE WHEN status = 'completed' THEN total_amount END), 0) as revenue,
+                COALESCE(SUM(CASE WHEN status = 'completed' THEN net_amount END), 0)   as net_revenue
             FROM orders
             WHERE tenant_id = :tid
               AND date(order_date) BETWEEN :start AND :end

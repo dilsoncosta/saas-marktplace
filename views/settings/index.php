@@ -374,12 +374,12 @@
               <span style="font-size:11px;color:var(--gray-500);">A cada</span>
               <select id="as-interval" onchange="autoSyncSave()"
                       style="padding:4px 8px;border:1px solid var(--gray-300);border-radius:6px;font-size:12px;background:#fff;cursor:pointer;">
-                <option value="15"  <?= $asStatus['interval'] == 15  ? 'selected' : '' ?>>15 min</option>
-                <option value="30"  <?= $asStatus['interval'] == 30  ? 'selected' : '' ?>>30 min</option>
                 <option value="60"  <?= $asStatus['interval'] == 60  ? 'selected' : '' ?>>1 hora</option>
                 <option value="120" <?= $asStatus['interval'] == 120 ? 'selected' : '' ?>>2 horas</option>
+                <option value="240" <?= $asStatus['interval'] == 240 ? 'selected' : '' ?>>4 horas</option>
                 <option value="360" <?= $asStatus['interval'] == 360 ? 'selected' : '' ?>>6 horas</option>
                 <option value="720" <?= $asStatus['interval'] == 720 ? 'selected' : '' ?>>12 horas</option>
+                <option value="1440" <?= $asStatus['interval'] == 1440 ? 'selected' : '' ?>>24 horas</option>
               </select>
             </div>
 

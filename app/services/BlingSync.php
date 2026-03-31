@@ -1,7 +1,7 @@
 <?php
 // ============================================
 // Service: BlingSync
-// Sincroniza pedidos e produtos do Bling
+// Sincroniza pedidos, produtos e clientes do Bling
 // com o banco local multitenant
 // ============================================
 
@@ -56,8 +56,9 @@ class BlingSync {
 
     public function syncAll(string $dataInicio = ''): array {
         $results = [];
-        $results['products'] = $this->syncProducts();
-        $results['orders']   = $this->syncOrders($dataInicio);
+        $results['products']  = $this->syncProducts();
+        $results['customers'] = $this->syncCustomers();
+        $results['orders']    = $this->syncOrders($dataInicio);
         return $results;
     }
 
@@ -190,6 +191,159 @@ class BlingSync {
     }
 
     // ==========================================
+    // SYNC DE CLIENTES (CONTATOS BLING)
+    // ==========================================
+
+    public function syncCustomers(): array {
+        $stats = ['processed' => 0, 'created' => 0, 'updated' => 0, 'skipped' => 0];
+
+        try {
+            $contatos = $this->bling->getAllContatos();
+            $stats['processed'] = count($contatos);
+
+            $batchSize = 50;
+            $batches   = array_chunk($contatos, $batchSize);
+
+            foreach ($batches as $batch) {
+                $this->db->beginTransaction();
+                try {
+                    foreach ($batch as $contato) {
+                        try {
+                            $result = $this->upsertCustomer($contato);
+                            $stats[$result]++;
+                        } catch (Exception $e) {
+                            $stats['skipped']++;
+                            error_log("BlingSync::syncCustomers contato {$contato['id']}: " . $e->getMessage());
+                        }
+                    }
+                    $this->db->commit();
+                } catch (Exception $e) {
+                    $this->db->rollBack();
+                    error_log("BlingSync::syncCustomers batch rollback: " . $e->getMessage());
+                }
+            }
+
+        } catch (Exception $e) {
+            error_log("BlingSync::syncCustomers error: " . $e->getMessage());
+        }
+
+        return $stats;
+    }
+
+    /**
+     * Insere ou atualiza cliente no banco local a partir de contato Bling
+     */
+    private function upsertCustomer(array $c): string {
+        $blingId  = (int)($c['id'] ?? 0);
+        if ($blingId <= 0) return 'skipped';
+
+        $name     = trim($c['nome']      ?? $c['razaoSocial'] ?? '');
+        $email    = trim(strtolower($c['email'] ?? ''));
+        $phone    = trim($c['telefone']  ?? $c['celular'] ?? '');
+        $document = trim($c['cpfCnpj']   ?? $c['cnpj'] ?? $c['cpf'] ?? '');
+        $city     = trim($c['cidade']    ?? '');
+        $state    = trim($c['uf']        ?? $c['estado'] ?? '');
+        $address  = trim($c['endereco']  ?? '');
+        $type     = $c['tipo']           ?? '';
+
+        if (empty($name)) return 'skipped';
+
+        // Verificar se existe pelo bling_id
+        $stmt = $this->db->prepare(
+            "SELECT id FROM customers WHERE tenant_id = :tid AND bling_id = :bid LIMIT 1"
+        );
+        $stmt->execute([':tid' => $this->tenantId, ':bid' => $blingId]);
+        $row = $stmt->fetch();
+
+        if ($row) {
+            $this->db->prepare("
+                UPDATE customers
+                SET name       = :name,
+                    email      = :email,
+                    phone      = :phone,
+                    document   = :document,
+                    city       = :city,
+                    state      = :state,
+                    address    = :address,
+                    bling_type = :type,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = :id AND tenant_id = :tid
+            ")->execute([
+                ':name'     => $name,
+                ':email'    => $email ?: null,
+                ':phone'    => $phone ?: null,
+                ':document' => $document ?: null,
+                ':city'     => $city ?: null,
+                ':state'    => $state ?: null,
+                ':address'  => $address ?: null,
+                ':type'     => $type ?: null,
+                ':id'       => $row['id'],
+                ':tid'      => $this->tenantId,
+            ]);
+            return 'updated';
+        }
+
+        // Verificar se existe por e-mail (para vincular sem bling_id)
+        $existingId = null;
+        if (!empty($email)) {
+            $stmtEmail = $this->db->prepare(
+                "SELECT id FROM customers WHERE tenant_id = :tid AND email = :email AND bling_id IS NULL LIMIT 1"
+            );
+            $stmtEmail->execute([':tid' => $this->tenantId, ':email' => $email]);
+            $rowEmail = $stmtEmail->fetch();
+            if ($rowEmail) $existingId = $rowEmail['id'];
+        }
+
+        if ($existingId) {
+            $this->db->prepare("
+                UPDATE customers
+                SET name       = :name,
+                    phone      = :phone,
+                    document   = :document,
+                    city       = :city,
+                    state      = :state,
+                    address    = :address,
+                    bling_id   = :bid,
+                    bling_type = :type,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = :id AND tenant_id = :tid
+            ")->execute([
+                ':name'     => $name,
+                ':phone'    => $phone ?: null,
+                ':document' => $document ?: null,
+                ':city'     => $city ?: null,
+                ':state'    => $state ?: null,
+                ':address'  => $address ?: null,
+                ':bid'      => $blingId,
+                ':type'     => $type ?: null,
+                ':id'       => $existingId,
+                ':tid'      => $this->tenantId,
+            ]);
+            return 'updated';
+        }
+
+        // Criar novo cliente
+        $this->db->prepare("
+            INSERT INTO customers
+                (tenant_id, name, email, phone, document, city, state, address, bling_id, bling_type)
+            VALUES
+                (:tid, :name, :email, :phone, :document, :city, :state, :address, :bid, :type)
+        ")->execute([
+            ':tid'      => $this->tenantId,
+            ':name'     => $name,
+            ':email'    => $email ?: null,
+            ':phone'    => $phone ?: null,
+            ':document' => $document ?: null,
+            ':city'     => $city ?: null,
+            ':state'    => $state ?: null,
+            ':address'  => $address ?: null,
+            ':bid'      => $blingId,
+            ':type'     => $type ?: null,
+        ]);
+        return 'created';
+    }
+
+    // ==========================================
     // SYNC DE PEDIDOS
     // ==========================================
 
@@ -273,6 +427,7 @@ class BlingSync {
 
     /**
      * Insere ou atualiza pedido no banco local
+     * Vincula ao cliente pelo bling_id do contato ou pelo nome
      */
     private function upsertOrder(array $bo): string {
         $orderNumber = $bo['numero']    ?? ('BLING-' . $bo['id']);
@@ -283,11 +438,11 @@ class BlingSync {
             $orderDate   = "$y-$m-$d";
         }
 
-        $total       = (float)($bo['total']            ?? 0);
-        $frete       = (float)($bo['totalFrete']       ?? 0);
-        $desconto    = (float)($bo['totalDescontos']   ?? 0);
-        $situacao    = (int)($bo['situacao']['id']      ?? 4);
-        $status      = self::SITUACAO_MAP[$situacao]   ?? 'completed';
+        $total    = (float)($bo['total']            ?? 0);
+        $frete    = (float)($bo['totalFrete']       ?? 0);
+        $desconto = (float)($bo['totalDescontos']   ?? 0);
+        $situacao = (int)($bo['situacao']['id']      ?? 4);
+        $status   = self::SITUACAO_MAP[$situacao]   ?? 'completed';
 
         // Identificar marketplace pelo canal de venda
         $marketplace = 'manual';
@@ -301,10 +456,9 @@ class BlingSync {
             }
         }
 
-        // Taxa do marketplace (Bling guarda em taxaComissao ou não guarda)
+        // Taxa do marketplace
         $fee = (float)($bo['taxaComissao'] ?? 0);
         if ($fee === 0.0 && $total > 0) {
-            // Usar taxa padrão por marketplace se não veio do Bling
             $defaultFees = [
                 'mercadolivre' => 0.15,
                 'shopee'       => 0.13,
@@ -316,7 +470,12 @@ class BlingSync {
             $fee = $total * ($defaultFees[$marketplace] ?? 0.05);
         }
 
-        $customerName = trim(($bo['contato']['nome'] ?? ''));
+        $contato      = $bo['contato'] ?? [];
+        $customerName = trim($contato['nome'] ?? '');
+        $blingContatoId = (int)($contato['id'] ?? 0);
+
+        // Resolver customer_id local
+        $customerId = $this->resolveCustomerId($blingContatoId, $customerName, $contato);
 
         // Verificar se pedido já existe
         $existing = $this->db->prepare(
@@ -326,7 +485,7 @@ class BlingSync {
         $row = $existing->fetch();
 
         if ($row) {
-            // Atualizar status
+            // Atualizar pedido existente — incluindo status e customer_id
             $this->db->prepare("
                 UPDATE orders
                 SET status          = :status,
@@ -335,7 +494,8 @@ class BlingSync {
                     shipping_amount = :frete,
                     discount_amount = :desconto,
                     marketplace     = :marketplace,
-                    customer_name   = :customer
+                    customer_name   = :customer,
+                    customer_id     = :customer_id
                 WHERE id = :id AND tenant_id = :tid
             ")->execute([
                 ':status'      => $status,
@@ -345,6 +505,7 @@ class BlingSync {
                 ':desconto'    => $desconto,
                 ':marketplace' => $marketplace,
                 ':customer'    => $customerName,
+                ':customer_id' => $customerId,
                 ':id'          => $row['id'],
                 ':tid'         => $this->tenantId,
             ]);
@@ -353,19 +514,20 @@ class BlingSync {
             $this->syncOrderItems($orderId, $bo);
             return 'updated';
         } else {
-            // Inserir pedido
+            // Inserir pedido novo
             $this->db->prepare("
                 INSERT INTO orders
-                    (tenant_id, order_number, marketplace, customer_name, status,
+                    (tenant_id, order_number, marketplace, customer_name, customer_id, status,
                      total_amount, fee_amount, shipping_amount, discount_amount, order_date)
                 VALUES
-                    (:tid, :num, :marketplace, :customer, :status,
+                    (:tid, :num, :marketplace, :customer, :customer_id, :status,
                      :total, :fee, :frete, :desconto, :date)
             ")->execute([
                 ':tid'         => $this->tenantId,
                 ':num'         => $orderNumber,
                 ':marketplace' => $marketplace,
                 ':customer'    => $customerName,
+                ':customer_id' => $customerId,
                 ':status'      => $status,
                 ':total'       => $total,
                 ':fee'         => $fee,
@@ -381,15 +543,86 @@ class BlingSync {
     }
 
     /**
+     * Resolve customer_id local a partir de dados do contato Bling
+     * Prioridade: bling_id → e-mail → nome → criar novo
+     */
+    private function resolveCustomerId(int $blingContatoId, string $customerName, array $contato): ?int {
+        if (empty($customerName)) return null;
+
+        // 1. Buscar pelo bling_id do contato
+        if ($blingContatoId > 0) {
+            $stmt = $this->db->prepare(
+                "SELECT id FROM customers WHERE tenant_id = :tid AND bling_id = :bid LIMIT 1"
+            );
+            $stmt->execute([':tid' => $this->tenantId, ':bid' => $blingContatoId]);
+            $row = $stmt->fetch();
+            if ($row) return (int)$row['id'];
+        }
+
+        // 2. Buscar pelo e-mail
+        $email = trim(strtolower($contato['email'] ?? ''));
+        if (!empty($email)) {
+            $stmt = $this->db->prepare(
+                "SELECT id FROM customers WHERE tenant_id = :tid AND email = :email LIMIT 1"
+            );
+            $stmt->execute([':tid' => $this->tenantId, ':email' => $email]);
+            $row = $stmt->fetch();
+            if ($row) {
+                // Atualizar bling_id se ainda não tem
+                if ($blingContatoId > 0) {
+                    $this->db->prepare(
+                        "UPDATE customers SET bling_id = :bid WHERE id = :id AND bling_id IS NULL"
+                    )->execute([':bid' => $blingContatoId, ':id' => $row['id']]);
+                }
+                return (int)$row['id'];
+            }
+        }
+
+        // 3. Buscar pelo nome exato
+        $stmt = $this->db->prepare(
+            "SELECT id FROM customers WHERE tenant_id = :tid AND LOWER(name) = LOWER(:name) LIMIT 1"
+        );
+        $stmt->execute([':tid' => $this->tenantId, ':name' => $customerName]);
+        $row = $stmt->fetch();
+        if ($row) {
+            if ($blingContatoId > 0) {
+                $this->db->prepare(
+                    "UPDATE customers SET bling_id = :bid WHERE id = :id AND bling_id IS NULL"
+                )->execute([':bid' => $blingContatoId, ':id' => $row['id']]);
+            }
+            return (int)$row['id'];
+        }
+
+        // 4. Criar cliente automaticamente a partir dos dados do pedido
+        $phone    = trim($contato['telefone'] ?? $contato['celular'] ?? '');
+        $document = trim($contato['cpfCnpj']  ?? '');
+        $city     = trim($contato['cidade']   ?? '');
+        $state    = trim($contato['uf']       ?? '');
+
+        $this->db->prepare("
+            INSERT INTO customers (tenant_id, name, email, phone, document, city, state, bling_id)
+            VALUES (:tid, :name, :email, :phone, :document, :city, :state, :bid)
+        ")->execute([
+            ':tid'      => $this->tenantId,
+            ':name'     => $customerName,
+            ':email'    => $email ?: null,
+            ':phone'    => $phone ?: null,
+            ':document' => $document ?: null,
+            ':city'     => $city ?: null,
+            ':state'    => $state ?: null,
+            ':bid'      => $blingContatoId ?: null,
+        ]);
+
+        return (int)$this->db->lastInsertId();
+    }
+
+    /**
      * Sincroniza itens do pedido
      * Compatível com Bling API v3 — os itens vêm em $bo['itens']
-     * Cada item pode ter: codigo, descricao, quantidade, valor, desconto, produto.id
      */
     private function syncOrderItems(int $orderId, array $bo): void {
-        // Bling v3: itens em $bo['itens']
         $itens = $bo['itens'] ?? [];
         if (empty($itens)) {
-            // Tentar campo alternativo que algumas versões retornam
             $itens = $bo['items'] ?? [];
         }
         if (empty($itens)) return;
@@ -400,16 +633,12 @@ class BlingSync {
         )->execute([':oid' => $orderId, ':tid' => $this->tenantId]);
 
         foreach ($itens as $item) {
-            // Bling v3 pode ter produto embutido em $item['produto']
             $produto   = $item['produto'] ?? [];
             $sku       = $item['codigo']     ?? $produto['codigo']    ?? '';
             $descricao = $item['descricao']  ?? $produto['descricao'] ?? $produto['nome'] ?? ('Produto ' . $sku);
             $qty       = (int)(  $item['quantidade'] ?? 1);
             $unitPrice = (float)($item['valor']      ?? $item['preco'] ?? 0);
             $discount  = (float)($item['desconto']   ?? 0);
-
-            // total_price = qty * unitPrice - discount
-            $totalPrice = ($qty * $unitPrice) - $discount;
 
             if ($qty <= 0 || $unitPrice <= 0) continue;
 
@@ -429,7 +658,6 @@ class BlingSync {
             $costRow   = $costStmt->fetch();
             $costPrice = $costRow ? (float)$costRow['cost_price'] : 0;
 
-            // Inserir item com total_price calculado
             $this->db->prepare("
                 INSERT OR REPLACE INTO order_items
                     (tenant_id, order_id, product_id, quantity, unit_price, cost_price, discount)

@@ -459,6 +459,35 @@ class BlingService {
         return $this->get("/contatos/{$id}");
     }
 
+    /**
+     * Lista contatos paginado
+     */
+    public function getContatos(int $pagina = 1, array $filtros = []): array {
+        return $this->get('/contatos', array_merge([
+            'pagina' => $pagina,
+            'limite' => self::PER_PAGE,
+        ], $filtros));
+    }
+
+    /**
+     * Lista todos os contatos (clientes) do Bling
+     */
+    public function getAllContatos(): array {
+        $all    = [];
+        $pagina = 1;
+
+        do {
+            $response = $this->getContatos($pagina);
+            $items    = $response['data'] ?? [];
+            $all      = array_merge($all, $items);
+            $pagina++;
+
+            if (!empty($items)) usleep(350000); // respeitar rate limit
+        } while (count($items) >= self::PER_PAGE);
+
+        return $all;
+    }
+
     // ==========================================
     // Atualizar sync stats
     // ==========================================

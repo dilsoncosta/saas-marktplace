@@ -15,10 +15,11 @@ $pageSubtitle = 'Classificação automática por participação na receita';
 <!-- STATS ABC -->
 <div class="grid-3 mb-16">
   <?php
+    // Pareto: A=80%, B=15% (80-95%), C=5% (>95%)
     $classes = [
-      'A' => ['🥇 Classe A', 'Vitais — Top 50% da receita', 'warning', 'Produtos que sustentam o negócio'],
-      'B' => ['🥈 Classe B', 'Importantes — 50–80% da receita', 'info', 'Produtos de suporte ao negócio'],
-      'C' => ['🥉 Classe C', 'Marginais — últimos 20%', 'gray', 'Produtos de menor impacto'],
+      'A' => ['🥇 Classe A', 'Vitais — 80% da receita (Pareto)', 'warning', 'Os ~20% de produtos que geram 80% do faturamento'],
+      'B' => ['🥈 Classe B', 'Importantes — 80–95% da receita', 'info', 'Produtos relevantes de suporte ao negócio'],
+      'C' => ['🥉 Classe C', 'Marginais — últimos 5%', 'gray', 'Cauda longa: produtos de baixo impacto'],
     ];
     $totalRev = array_sum(array_column($products, 'total_revenue'));
   ?>
@@ -67,9 +68,9 @@ $pageSubtitle = 'Classificação automática por participação na receita';
                 <span style="font-size:0.72rem;font-weight:700;text-transform:uppercase;color:var(--gray-500)">
                   <?php
                     echo match($p['abc_class']) {
-                      'A' => '🥇 CLASSE A — Produtos Vitais (top 50% da receita)',
-                      'B' => '🥈 CLASSE B — Produtos Importantes (50–80%)',
-                      'C' => '🥉 CLASSE C — Produtos Marginais (80–100%)',
+                      'A' => '🥇 CLASSE A — Produtos Vitais (80% da receita — Regra de Pareto)',
+                      'B' => '🥈 CLASSE B — Produtos Importantes (80–95%)',
+                      'C' => '🥉 CLASSE C — Produtos Marginais (95–100%)',
                     };
                   ?>
                 </span>

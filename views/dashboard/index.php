@@ -25,8 +25,8 @@ $pageSubtitle = 'Visão geral das suas vendas em tempo real';
     <div class="metric-label"><i class="fas fa-sun" style="color:var(--warning)"></i> Hoje</div>
     <div class="metric-value"><?= formatMoney((float)($today['total_revenue'] ?? 0)) ?></div>
     <div class="metric-sub">
-      <i class="fas fa-shopping-bag" style="font-size:0.7rem"></i>
-      <?= formatNumber((float)($today['total_orders'] ?? 0)) ?> pedidos
+      <i class="fas fa-check-circle" style="font-size:0.7rem;color:var(--success)"></i>
+      <?= formatNumber((float)($today['completed_orders'] ?? $today['total_orders'] ?? 0)) ?> atendidos
       &nbsp;·&nbsp;
       TM: <?= formatMoney((float)($today['avg_ticket'] ?? 0)) ?>
     </div>
@@ -37,7 +37,7 @@ $pageSubtitle = 'Visão geral das suas vendas em tempo real';
     <div class="metric-label"><i class="fas fa-calendar-week" style="color:var(--success)"></i> Esta semana</div>
     <div class="metric-value"><?= formatMoney((float)($thisWeek['total_revenue'] ?? 0)) ?></div>
     <div class="metric-sub">
-      <?= formatNumber((float)($thisWeek['total_orders'] ?? 0)) ?> pedidos
+      <?= formatNumber((float)($thisWeek['completed_orders'] ?? $thisWeek['total_orders'] ?? 0)) ?> atendidos
       &nbsp;·&nbsp;
       TM: <?= formatMoney((float)($thisWeek['avg_ticket'] ?? 0)) ?>
     </div>
@@ -49,7 +49,7 @@ $pageSubtitle = 'Visão geral das suas vendas em tempo real';
     <div class="metric-value"><?= formatMoney((float)($thisMonth['total_revenue'] ?? 0)) ?></div>
     <div class="metric-sub">
       <?= growthIcon($monthGrowth) ?>
-      &nbsp;vs mês anterior
+      &nbsp;vs mês anterior · <?= formatNumber((float)($thisMonth['completed_orders'] ?? 0)) ?> atendidos
     </div>
     <div class="progress-bar mt-8">
       <div class="progress-bar-fill" style="width: <?= min(100, $forecast['progress_pct'] ?? 0) ?>%"></div>
@@ -65,18 +65,22 @@ $pageSubtitle = 'Visão geral das suas vendas em tempo real';
       Média diária: <?= formatMoney((float)($forecast['avg_daily'] ?? 0)) ?>
       &nbsp;·&nbsp; Faltam <?= $forecast['days_remaining'] ?? 0 ?> dias
     </div>
-  </div>
-
-  <!-- Pedidos período -->
-  <div class="metric-card fade-in">
-    <div class="metric-label"><i class="fas fa-shopping-cart" style="color:var(--primary)"></i> Pedidos (<?= $period === 'custom' ? $diffDays : $period ?>d)</div>
-    <div class="metric-value"><?= formatNumber((float)($comparison['current']['total_orders'] ?? 0)) ?></div>
-    <div class="metric-sub">
-      <?= growthIcon((float)($comparison['growth'] ?? 0)) ?> vs período anterior
+    <div style="font-size:0.72rem;opacity:0.7;margin-top:4px;">
+      Receita acumulada: <?= formatMoney((float)($forecast['revenue_so_far'] ?? 0)) ?>
     </div>
   </div>
 
-  <!-- Ticket médio -->
+  <!-- Pedidos atendidos no período -->
+  <div class="metric-card fade-in">
+    <div class="metric-label"><i class="fas fa-check-circle" style="color:var(--success)"></i> Atendidos (<?= $period === 'custom' ? $diffDays.'d' : $period.'d' ?>)</div>
+    <div class="metric-value"><?= formatNumber((float)($comparison['current']['completed_orders'] ?? $comparison['current']['total_orders'] ?? 0)) ?></div>
+    <div class="metric-sub">
+      <?= growthIcon((float)($comparison['growth'] ?? 0)) ?> vs período anterior
+      &nbsp;·&nbsp; <?= formatNumber((float)($comparison['current']['total_orders'] ?? 0)) ?> total
+    </div>
+  </div>
+
+  <!-- Receita líquida + Ticket médio -->
   <div class="metric-card warning fade-in">
     <div class="metric-label"><i class="fas fa-tag" style="color:var(--warning)"></i> Ticket Médio</div>
     <div class="metric-value"><?= formatMoney((float)($comparison['current']['avg_ticket'] ?? 0)) ?></div>

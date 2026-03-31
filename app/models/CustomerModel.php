@@ -10,12 +10,13 @@ class CustomerModel extends BaseModel {
         parent::__construct($tenantId);
     }
 
-    // Listagem paginada com busca
+    // Listagem paginada com busca e filtro de inatividade
     public function getCustomers(
-        int    $page    = 1,
-        int    $perPage = 50,
-        string $search  = '',
-        string $orderBy = 'name'
+        int    $page     = 1,
+        int    $perPage  = 50,
+        string $search   = '',
+        string $orderBy  = 'name',
+        string $inactive = ''   // '15', '30', '60'
     ): array {
         $offset = ($page - 1) * $perPage;
         $where  = ['c.tenant_id = :tenant_id'];
@@ -26,9 +27,16 @@ class CustomerModel extends BaseModel {
             $params[':search'] = "%$search%";
         }
 
+        // Filtro de inatividade: clientes sem pedidos nos últimos N dias
+        $inactiveHaving = '';
+        if ($inactive !== '' && in_array($inactive, ['15', '30', '60'])) {
+            $inactiveHaving = "HAVING (last_order_date IS NULL OR last_order_date < date('now','-{$inactive} days'))";
+        }
+
         $allowedOrder = ['name', 'total_orders', 'total_spent', 'last_order_date', 'created_at'];
         if (!in_array($orderBy, $allowedOrder)) $orderBy = 'name';
-        $orderDir = ($orderBy === 'name') ? 'ASC' : 'DESC';
+        $orderDir = ($orderBy === 'name' || $orderBy === 'created_at') ? 'ASC' : 'DESC';
+        if ($orderBy === 'last_order_date') $orderDir = 'DESC';
 
         $whereSQL = implode(' AND ', $where);
 
@@ -43,6 +51,7 @@ class CustomerModel extends BaseModel {
             LEFT JOIN orders o ON o.customer_id = c.id AND o.tenant_id = c.tenant_id
             WHERE $whereSQL
             GROUP BY c.id
+            $inactiveHaving
             ORDER BY $orderBy $orderDir
             LIMIT :limit OFFSET :offset
         ";
@@ -52,18 +61,33 @@ class CustomerModel extends BaseModel {
         return $this->query($sql, $params);
     }
 
-    // Total de clientes (para paginação)
-    public function countCustomers(string $search = ''): int {
-        $where  = ['tenant_id = :tenant_id'];
+    // Total de clientes (para paginação) com filtro de inatividade
+    public function countCustomers(string $search = '', string $inactive = ''): int {
+        $where  = ['c.tenant_id = :tenant_id'];
         $params = [':tenant_id' => $this->tenantId];
 
         if ($search !== '') {
-            $where[]           = "(name LIKE :search OR email LIKE :search OR phone LIKE :search OR document LIKE :search)";
+            $where[]           = "(c.name LIKE :search OR c.email LIKE :search OR c.phone LIKE :search OR c.document LIKE :search)";
             $params[':search'] = "%$search%";
         }
 
-        $whereSQL = implode(' AND ', $where);
-        $row = $this->query("SELECT COUNT(*) AS cnt FROM customers WHERE $whereSQL", $params);
+        $whereSQL     = implode(' AND ', $where);
+        $inactiveHaving = '';
+        if ($inactive !== '' && in_array($inactive, ['15', '30', '60'])) {
+            $inactiveHaving = "HAVING (last_order_date IS NULL OR last_order_date < date('now','-{$inactive} days'))";
+        }
+
+        $sql = "
+            SELECT COUNT(*) AS cnt FROM (
+                SELECT c.id, MAX(o.order_date) AS last_order_date
+                FROM customers c
+                LEFT JOIN orders o ON o.customer_id = c.id AND o.tenant_id = c.tenant_id
+                WHERE $whereSQL
+                GROUP BY c.id
+                $inactiveHaving
+            )
+        ";
+        $row = $this->query($sql, $params);
         return (int)($row[0]['cnt'] ?? 0);
     }
 
@@ -152,5 +176,24 @@ class CustomerModel extends BaseModel {
         ";
         $rows = $this->query($sql, [':tid' => $this->tenantId]);
         return $rows[0] ?? [];
+    }
+
+    // Contagem de clientes inativos por período
+    public function getInactivityCounts(): array {
+        $sql = "
+            SELECT
+                COUNT(CASE WHEN (last_order_date IS NULL OR last_order_date < date('now','-15 days')) THEN 1 END)  AS inactive_15,
+                COUNT(CASE WHEN (last_order_date IS NULL OR last_order_date < date('now','-30 days')) THEN 1 END)  AS inactive_30,
+                COUNT(CASE WHEN (last_order_date IS NULL OR last_order_date < date('now','-60 days')) THEN 1 END)  AS inactive_60
+            FROM (
+                SELECT c.id, MAX(o.order_date) AS last_order_date
+                FROM customers c
+                LEFT JOIN orders o ON o.customer_id = c.id AND o.tenant_id = c.tenant_id
+                WHERE c.tenant_id = :tid
+                GROUP BY c.id
+            )
+        ";
+        $rows = $this->query($sql, [':tid' => $this->tenantId]);
+        return $rows[0] ?? ['inactive_15' => 0, 'inactive_30' => 0, 'inactive_60' => 0];
     }
 }

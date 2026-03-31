@@ -5,6 +5,10 @@
 
 declare(strict_types=1);
 
+// Aumentar tempo de execução para queries pesadas
+ini_set('max_execution_time', '120');
+set_time_limit(120);
+
 // Autoload de configurações
 require_once __DIR__ . '/../config/app.php';
 require_once __DIR__ . '/../config/database.php';
@@ -37,6 +41,11 @@ if ($isNew) {
     $schema = file_get_contents(__DIR__ . '/../database/schema.sql');
     $pdo->exec($schema);
 }
+
+// Garantir índices de performance sempre (idempotente)
+$pdo->exec("CREATE INDEX IF NOT EXISTS idx_orders_customer     ON orders(customer_id, tenant_id)");
+$pdo->exec("CREATE INDEX IF NOT EXISTS idx_orders_status_date  ON orders(status, tenant_id, order_date)");
+$pdo->exec("CREATE INDEX IF NOT EXISTS idx_customers_last_active ON customers(tenant_id, updated_at)");
 
 // Helpers
 require_once __DIR__ . '/../app/helpers/functions.php';

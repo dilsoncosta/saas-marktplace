@@ -23,8 +23,29 @@ $pageSubtitle = 'Cadastro e histórico de clientes';
   <div class="metric-card fade-in">
     <div class="metric-label"><i class="fas fa-search" style="color:var(--gray-400)"></i> Resultados</div>
     <div class="metric-value"><?= number_format($total, 0, ',', '.') ?></div>
-    <div class="metric-sub"><?= $search ? 'correspondentes à busca' : 'clientes cadastrados' ?></div>
+    <div class="metric-sub"><?= ($search || $inactive) ? 'correspondentes ao filtro' : 'clientes cadastrados' ?></div>
   </div>
+</div>
+
+<!-- FILTROS DE INATIVIDADE -->
+<div class="filters-bar mb-16" style="flex-wrap:wrap;gap:8px;">
+  <span style="font-size:0.8rem;font-weight:600;color:var(--gray-500);">Clientes sem pedidos há:</span>
+  <a href="/customers?search=<?= urlencode($search) ?>&order=<?= $orderBy ?>"
+     class="filter-btn <?= $inactive === '' ? 'active' : '' ?>">
+    Todos (<?= number_format((int)($summary['total_customers'] ?? 0)) ?>)
+  </a>
+  <a href="/customers?search=<?= urlencode($search) ?>&order=<?= $orderBy ?>&inactive=15"
+     class="filter-btn <?= $inactive === '15' ? 'active' : '' ?>" style="<?= $inactive === '15' ? '' : 'border-color:var(--warning);color:var(--warning)' ?>">
+    +15 dias (<?= number_format((int)($inactivity['inactive_15'] ?? 0)) ?>)
+  </a>
+  <a href="/customers?search=<?= urlencode($search) ?>&order=<?= $orderBy ?>&inactive=30"
+     class="filter-btn <?= $inactive === '30' ? 'active' : '' ?>" style="<?= $inactive === '30' ? '' : 'border-color:var(--danger);color:var(--danger)' ?>">
+    +30 dias (<?= number_format((int)($inactivity['inactive_30'] ?? 0)) ?>)
+  </a>
+  <a href="/customers?search=<?= urlencode($search) ?>&order=<?= $orderBy ?>&inactive=60"
+     class="filter-btn <?= $inactive === '60' ? 'active' : '' ?>" style="<?= $inactive === '60' ? '' : 'border-color:#7c3aed;color:#7c3aed' ?>">
+    +60 dias (<?= number_format((int)($inactivity['inactive_60'] ?? 0)) ?>)
+  </a>
 </div>
 
 <!-- BARRA DE AÇÕES -->
@@ -32,6 +53,8 @@ $pageSubtitle = 'Cadastro e histórico de clientes';
   <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
     <!-- Busca -->
     <form method="GET" action="/customers" style="display:flex;gap:8px;flex:1;min-width:240px;">
+      <input type="hidden" name="inactive" value="<?= htmlspecialchars($inactive) ?>">
+      <input type="hidden" name="order" value="<?= htmlspecialchars($orderBy) ?>">
       <div style="position:relative;flex:1;">
         <i class="fas fa-search" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--gray-400);font-size:0.8rem;"></i>
         <input type="text" name="search" value="<?= htmlspecialchars($search) ?>"
@@ -40,7 +63,7 @@ $pageSubtitle = 'Cadastro e histórico de clientes';
                onfocus="this.style.borderColor='var(--primary)'" onblur="this.style.borderColor='var(--gray-300)'">
       </div>
       <button type="submit" class="btn btn-secondary btn-sm">Buscar</button>
-      <?php if ($search): ?>
+      <?php if ($search || $inactive): ?>
         <a href="/customers" class="btn btn-sm" style="background:var(--gray-100);color:var(--gray-600);">✕ Limpar</a>
       <?php endif; ?>
     </form>
@@ -49,9 +72,9 @@ $pageSubtitle = 'Cadastro e histórico de clientes';
     <div style="display:flex;align-items:center;gap:6px;font-size:0.82rem;color:var(--gray-500);">
       <span>Ordenar:</span>
       <?php
-      $orders = ['name' => 'Nome', 'total_orders' => 'Pedidos', 'total_spent' => 'Receita', 'last_order_date' => 'Último pedido'];
-      foreach ($orders as $k => $label): ?>
-        <a href="?search=<?= urlencode($search) ?>&order=<?= $k ?>"
+      $ordersMap = ['name' => 'Nome', 'total_orders' => 'Pedidos', 'total_spent' => 'Receita', 'last_order_date' => 'Último pedido'];
+      foreach ($ordersMap as $k => $label): ?>
+        <a href="?search=<?= urlencode($search) ?>&order=<?= $k ?>&inactive=<?= urlencode($inactive) ?>"
            style="padding:4px 10px;border-radius:6px;font-size:0.78rem;font-weight:600;text-decoration:none;
                   background:<?= $orderBy === $k ? 'var(--primary)' : 'var(--gray-100)' ?>;
                   color:<?= $orderBy === $k ? '#fff' : 'var(--gray-600)' ?>;">
@@ -73,7 +96,7 @@ $pageSubtitle = 'Cadastro e histórico de clientes';
     <div class="empty-state">
       <i class="fas fa-users" style="font-size:2.5rem;color:var(--gray-300)"></i>
       <h3>Nenhum cliente encontrado</h3>
-      <p><?= $search ? 'Tente outra busca.' : 'Importe pedidos do Bling ou cadastre manualmente.' ?></p>
+      <p><?= ($search || $inactive) ? 'Tente outros filtros.' : 'Importe pedidos do Bling ou cadastre manualmente.' ?></p>
       <button onclick="openCreateModal()" class="btn btn-primary">
         <i class="fas fa-plus"></i> Cadastrar Cliente
       </button>
@@ -94,7 +117,14 @@ $pageSubtitle = 'Cadastro e histórico de clientes';
         </thead>
         <tbody>
           <?php foreach ($customers as $c): ?>
-          <tr>
+          <?php
+            $lastDate = $c['last_order_date'] ? strtotime($c['last_order_date']) : null;
+            $daysAgo  = $lastDate ? (int)floor((time() - $lastDate) / 86400) : null;
+            $rowStyle = '';
+            if ($daysAgo === null || $daysAgo > 60) $rowStyle = 'background:#fdf4ff;';
+            elseif ($daysAgo > 30) $rowStyle = 'background:#fff7ed;';
+          ?>
+          <tr style="<?= $rowStyle ?>">
             <td>
               <a href="/customers/show?id=<?= $c['id'] ?>" style="font-weight:600;color:var(--primary);text-decoration:none;">
                 <?= htmlspecialchars($c['name']) ?>
@@ -128,9 +158,16 @@ $pageSubtitle = 'Cadastro e histórico de clientes';
             <td class="text-right"><?= formatMoney((float)$c['avg_ticket']) ?></td>
             <td>
               <?php if ($c['last_order_date']): ?>
+                <?php
+                  $badge = '';
+                  if ($daysAgo > 60)     $badge = '<span style="font-size:0.68rem;background:#f3e8ff;color:#7c3aed;border-radius:4px;padding:1px 5px;margin-left:4px;">+60d</span>';
+                  elseif ($daysAgo > 30) $badge = '<span style="font-size:0.68rem;background:#fff3cd;color:#92400e;border-radius:4px;padding:1px 5px;margin-left:4px;">+30d</span>';
+                  elseif ($daysAgo > 15) $badge = '<span style="font-size:0.68rem;background:#fef3c7;color:#b45309;border-radius:4px;padding:1px 5px;margin-left:4px;">+15d</span>';
+                ?>
                 <span style="font-size:0.82rem;"><?= date('d/m/Y', strtotime($c['last_order_date'])) ?></span>
+                <?= $badge ?>
               <?php else: ?>
-                <span style="color:var(--gray-300)">—</span>
+                <span style="color:var(--gray-300)">Nunca</span>
               <?php endif; ?>
             </td>
             <td style="text-align:center">
@@ -151,7 +188,7 @@ $pageSubtitle = 'Cadastro e histórico de clientes';
         </tbody>
       </table>
     </div>
-    <?= paginationHtml($page, $totalPages, $total, '/customers', ['search' => $search, 'order' => $orderBy]) ?>
+    <?= paginationHtml($page, $totalPages, $total, '/customers', ['search' => $search, 'order' => $orderBy, 'inactive' => $inactive]) ?>
   <?php endif; ?>
 </div>
 

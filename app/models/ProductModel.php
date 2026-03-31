@@ -85,6 +85,10 @@ class ProductModel extends BaseModel {
         $totalRevenue = array_sum(array_column($products, 'total_revenue'));
         if ($totalRevenue <= 0) return array_map(fn($p) => array_merge($p, ['abc_class' => 'C', 'revenue_pct' => 0, 'cumulative_pct' => 0]), $products);
 
+        // Regra de Pareto (80/20):
+        // Classe A: produtos que representam 80% da receita (os mais importantes)
+        // Classe B: próximos 15% (até 95%)
+        // Classe C: últimos 5% (cauda longa)
         $cumulative = 0;
         $result     = [];
 
@@ -93,11 +97,12 @@ class ProductModel extends BaseModel {
             $cumulative += $pct;
 
             $class = 'C';
-            if ($cumulative <= 50) {
-                $class = 'A';
-            } elseif ($cumulative <= 80) {
-                $class = 'B';
+            if ($cumulative <= 80) {
+                $class = 'A'; // top 80% da receita → classe A
+            } elseif ($cumulative <= 95) {
+                $class = 'B'; // 80–95% → classe B
             }
+            // > 95% → classe C
 
             $result[] = array_merge($p, [
                 'abc_class'      => $class,

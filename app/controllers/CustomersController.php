@@ -16,25 +16,28 @@ class CustomersController {
 
     // GET /customers
     public function index(): void {
-        $page    = max(1, (int)($_GET['page'] ?? 1));
-        $perPage = 50;
-        $search  = sanitize($_GET['search'] ?? '');
-        $orderBy = sanitize($_GET['order'] ?? 'name');
+        $page     = max(1, (int)($_GET['page'] ?? 1));
+        $perPage  = 50;
+        $search   = sanitize($_GET['search']   ?? '');
+        $orderBy  = sanitize($_GET['order']    ?? 'name');
+        $inactive = sanitize($_GET['inactive'] ?? ''); // '15', '30', '60'
 
         $allowedOrder = ['name', 'total_orders', 'total_spent', 'last_order_date', 'created_at'];
         if (!in_array($orderBy, $allowedOrder)) $orderBy = 'name';
+        if (!in_array($inactive, ['', '15', '30', '60'])) $inactive = '';
 
-        $total      = $this->customerModel->countCustomers($search);
+        $total      = $this->customerModel->countCustomers($search, $inactive);
         $totalPages = max(1, (int)ceil($total / $perPage));
-        $customers  = $this->customerModel->getCustomers($page, $perPage, $search, $orderBy);
+        $customers  = $this->customerModel->getCustomers($page, $perPage, $search, $orderBy, $inactive);
         $summary    = $this->customerModel->getSummary();
+        $inactivity = $this->customerModel->getInactivityCounts();
         $company    = AuthMiddleware::getCompany();
         $csrf       = AuthMiddleware::csrf();
 
         render('customers/index', compact(
-            'customers', 'summary', 'company', 'csrf',
+            'customers', 'summary', 'inactivity', 'company', 'csrf',
             'page', 'totalPages', 'total', 'perPage',
-            'search', 'orderBy'
+            'search', 'orderBy', 'inactive'
         ));
     }
 
