@@ -90,6 +90,15 @@ try {
                 $o['processed'] ?? 0, $o['created'] ?? 0, $o['updated'] ?? 0
             ));
 
+            // Reprocessar pedidos sem itens em lotes pequenos (50 por rodada)
+            $resyncStats = $syncer->resyncMissingItems(50);
+            if ($resyncStats['processed'] > 0) {
+                $log(sprintf(
+                    "Tenant #%d | Itens faltantes: %d pedidos reprocessados (%d erros)",
+                    $tenantId, $resyncStats['updated'], $resyncStats['errors']
+                ));
+            }
+
         } catch (Throwable $e) {
             $error = $e->getMessage();
             $log("Tenant #{$tenantId} ERRO: {$error}");

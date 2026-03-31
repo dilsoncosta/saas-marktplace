@@ -617,6 +617,75 @@ class BlingSync {
     }
 
     /**
+     * Re-sincroniza itens de um pedido específico (público, para uso externo)
+     */
+    public function resyncOrderItems(int $orderId, array $bo): void {
+        $this->syncOrderItems($orderId, $bo);
+    }
+
+    /**
+     * Reprocessa em lote pedidos sem itens buscando detalhes na API Bling
+     * Roda no cron automático para recuperar itens gradualmente
+     */
+    public function resyncMissingItems(int $batchSize = 50): array {
+        $stats = ['processed' => 0, 'updated' => 0, 'errors' => 0];
+
+        // Buscar pedidos sem itens (mais recentes primeiro)
+        $stmt = $this->db->prepare("
+            SELECT o.id, o.order_number
+            FROM orders o
+            WHERE o.tenant_id = :tid
+              AND NOT EXISTS (
+                  SELECT 1 FROM order_items oi
+                  WHERE oi.order_id = o.id AND oi.tenant_id = :tid2
+              )
+            ORDER BY o.order_date DESC
+            LIMIT :lim
+        ");
+        $stmt->bindValue(':tid',  $this->tenantId, PDO::PARAM_INT);
+        $stmt->bindValue(':tid2', $this->tenantId, PDO::PARAM_INT);
+        $stmt->bindValue(':lim',  $batchSize,       PDO::PARAM_INT);
+        $stmt->execute();
+        $orders = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        $stats['processed'] = count($orders);
+        if (empty($orders)) return $stats;
+
+        foreach ($orders as $order) {
+            try {
+                $search = $this->bling->getPedidoByNumero($order['order_number']);
+                if (empty($search)) { continue; }
+
+                $blingId = (int)($search['id'] ?? 0);
+                if ($blingId <= 0) { continue; }
+
+                $resp   = $this->bling->getPedido($blingId);
+                $detail = $resp['data'] ?? $resp;
+
+                if (!empty($detail['itens']) || !empty($detail['items'])) {
+                    $this->db->beginTransaction();
+                    try {
+                        $this->syncOrderItems((int)$order['id'], $detail);
+                        $this->db->commit();
+                        $stats['updated']++;
+                    } catch (Exception $e) {
+                        $this->db->rollBack();
+                        $stats['errors']++;
+                    }
+                }
+
+                usleep(350000); // respeitar rate limit
+
+            } catch (Exception $e) {
+                $stats['errors']++;
+                error_log("BlingSync::resyncMissingItems order #{$order['order_number']}: " . $e->getMessage());
+            }
+        }
+
+        return $stats;
+    }
+
+    /**
      * Sincroniza itens do pedido
      * Compatível com Bling API v3 — os itens vêm em $bo['itens']
      */

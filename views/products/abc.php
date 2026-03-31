@@ -4,13 +4,31 @@ $pageSubtitle = 'Classificação automática por participação na receita';
 ?>
 
 <!-- PERÍODO -->
-<div class="filters-bar">
+<div class="filters-bar" style="flex-wrap:wrap;gap:6px">
   <span style="font-size:0.8rem;font-weight:600;color:var(--gray-500)">Período:</span>
   <a href="?period=30"  class="filter-btn <?= $period === '30'  ? 'active':'' ?>">30 dias</a>
   <a href="?period=60"  class="filter-btn <?= $period === '60'  ? 'active':'' ?>">60 dias</a>
   <a href="?period=90"  class="filter-btn <?= $period === '90'  ? 'active':'' ?>">90 dias</a>
   <a href="?period=180" class="filter-btn <?= $period === '180' ? 'active':'' ?>">180 dias</a>
+
+  <!-- Filtro de data personalizada -->
+  <form method="GET" action="/products/abc" style="display:inline-flex;align-items:center;gap:6px;margin-left:4px">
+    <span style="font-size:0.78rem;color:var(--gray-500)">De:</span>
+    <input type="date" name="startDate" value="<?= htmlspecialchars($startDate) ?>"
+      style="font-size:0.78rem;padding:3px 7px;border:1px solid var(--gray-300);border-radius:6px;color:var(--gray-700);background:#fff;height:28px">
+    <span style="font-size:0.78rem;color:var(--gray-500)">até:</span>
+    <input type="date" name="endDate" value="<?= htmlspecialchars($endDate) ?>"
+      style="font-size:0.78rem;padding:3px 7px;border:1px solid var(--gray-300);border-radius:6px;color:var(--gray-700);background:#fff;height:28px">
+    <button type="submit" class="filter-btn <?= $period === 'custom' ? 'active':'' ?>" style="height:28px;padding:0 10px">
+      <i class="fas fa-filter"></i> Filtrar
+    </button>
+  </form>
 </div>
+<?php if ($period === 'custom'): ?>
+<div style="font-size:0.78rem;color:var(--gray-500);margin-bottom:8px;padding:0 2px">
+  <i class="fas fa-calendar-alt"></i> Período personalizado: <strong><?= date('d/m/Y', strtotime($startDate)) ?></strong> até <strong><?= date('d/m/Y', strtotime($endDate)) ?></strong>
+</div>
+<?php endif; ?>
 
 <!-- STATS ABC -->
 <div class="grid-3 mb-16">

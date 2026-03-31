@@ -100,6 +100,24 @@ $router->get('/integrations/bling/connect',          [BlingController::class, 'c
 $router->get('/integrations/bling/callback',         [BlingController::class, 'callback']);
 $router->post('/integrations/bling/disconnect',      [BlingController::class, 'disconnect']);
 $router->post('/integrations/bling/sync',            [BlingController::class, 'sync']);
+$router->get('/api/sync-status',                     function() {
+    $jobId = sanitize($_GET['job_id'] ?? '');
+    if (empty($jobId) || !preg_match('/^[a-f0-9]{16}$/', $jobId)) {
+        jsonResponse(['status' => 'error', 'error' => 'job_id inválido'], 400);
+    }
+    $jobFile = sys_get_temp_dir() . '/sync_job_' . $jobId . '.json';
+    if (!file_exists($jobFile)) {
+        jsonResponse(['status' => 'not_found'], 404);
+    }
+    $data = json_decode(file_get_contents($jobFile), true) ?? [];
+    // Limpar arquivo se concluído há mais de 5 minutos
+    if (in_array($data['status'] ?? '', ['done', 'error'])) {
+        if ((time() - (int)($data['ts'] ?? 0)) > 300) {
+            @unlink($jobFile);
+        }
+    }
+    jsonResponse($data);
+});
 $router->post('/integrations/bling/sync-orders',     [BlingController::class, 'syncOrdersForm']);
 $router->post('/integrations/bling/sync-products',   [BlingController::class, 'syncProductsForm']);
 $router->get('/integrations/bling/status',           [BlingController::class, 'status']);

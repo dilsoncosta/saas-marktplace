@@ -18,17 +18,24 @@ class ProfitabilityController {
 
     // GET /profitability
     public function index(): void {
-        $period      = sanitize($_GET['period']  ?? '30');
-        $sortMargin  = sanitize($_GET['margin']  ?? '');   // 'desc' | 'asc'
-        $search      = sanitize($_GET['search']  ?? '');
-        $page        = max(1, (int)($_GET['page'] ?? 1));
+        $period      = sanitize($_GET['period']    ?? '30');
+        $sortMargin  = sanitize($_GET['margin']    ?? '');   // 'desc' | 'asc'
+        $search      = sanitize($_GET['search']    ?? '');
+        $page        = max(1, (int)($_GET['page']  ?? 1));
         $perPage     = 50;
+        $startDate   = sanitize($_GET['startDate'] ?? '');
+        $endDate     = sanitize($_GET['endDate']   ?? '');
 
-        if (!in_array($period, ['7', '30', '90', '180'])) $period = '30';
-        if (!in_array($sortMargin, ['', 'desc', 'asc']))   $sortMargin = '';
+        if (!in_array($sortMargin, ['', 'desc', 'asc'])) $sortMargin = '';
 
-        $endDate   = date('Y-m-d');
-        $startDate = date('Y-m-d', strtotime("-{$period} days"));
+        // Datas customizadas têm prioridade
+        if (!empty($startDate) && !empty($endDate) && strtotime($startDate) && strtotime($endDate)) {
+            $period = 'custom';
+        } else {
+            if (!in_array($period, ['7', '30', '90', '180'])) $period = '30';
+            $endDate   = date('Y-m-d');
+            $startDate = date('Y-m-d', strtotime("-{$period} days"));
+        }
 
         $allProducts = $this->productModel->getProfitability($startDate, $endDate);
         $company     = AuthMiddleware::getCompany();

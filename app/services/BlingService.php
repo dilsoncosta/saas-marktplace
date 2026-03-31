@@ -488,6 +488,15 @@ class BlingService {
         return $all;
     }
 
+    /**
+     * Busca um pedido pelo número (campo 'numero' do Bling)
+     */
+    public function getPedidoByNumero(string $numero): array {
+        $response = $this->getPedidos(1, ['numero' => $numero]);
+        $items    = $response['data'] ?? [];
+        return !empty($items) ? $items[0] : [];
+    }
+
     // ==========================================
     // Atualizar sync stats
     // ==========================================

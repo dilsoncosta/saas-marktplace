@@ -137,7 +137,8 @@ class BlingController {
     }
 
     // ==========================================
-    // POST /integrations/bling/sync (API AJAX)
+    // POST /integrations/bling/sync (API AJAX — background)
+    // Dispara sync em background e retorna job_id para polling
     // ==========================================
     public function sync(): void {
         $csrf = sanitize($_POST['csrf_token'] ?? '');
@@ -152,30 +153,73 @@ class BlingController {
         $type       = sanitize($_POST['type'] ?? 'full');
         $dataInicio = sanitize($_POST['data_inicio'] ?? '');
 
-        try {
-            $syncer  = new BlingSync($this->tenantId);
-            $results = [];
+        // Gerar job_id único
+        $jobId   = bin2hex(random_bytes(8));
+        $phpBin  = $this->getPhpBin();
+        $script  = dirname(__DIR__, 2) . '/cron/sync_job.php';
 
-            if ($type === 'products' || $type === 'full') {
-                $results['products'] = $syncer->syncProducts();
-            }
+        // Gravar status inicial
+        $jobFile = sys_get_temp_dir() . '/sync_job_' . $jobId . '.json';
+        file_put_contents($jobFile, json_encode([
+            'status'    => 'queued',
+            'ts'        => time(),
+            'type'      => $type,
+            'tenant_id' => $this->tenantId,
+        ]));
 
-            if ($type === 'orders' || $type === 'full') {
-                $results['orders'] = $syncer->syncOrders($dataInicio);
-            }
+        // Disparar processo PHP em background (não bloqueia o servidor)
+        $cmd = escapeshellcmd($phpBin) . ' '
+             . escapeshellarg($script) . ' '
+             . escapeshellarg((string)$this->tenantId) . ' '
+             . escapeshellarg($type) . ' '
+             . escapeshellarg($jobId) . ' '
+             . escapeshellarg($dataInicio)
+             . ' > /dev/null 2>&1 &';
 
-            jsonResponse([
-                'success' => true,
-                'results' => $results,
-                'message' => $this->buildSyncSummary($results),
-            ]);
+        exec($cmd);
 
-        } catch (Exception $e) {
-            jsonResponse([
-                'success' => false,
-                'error'   => $e->getMessage(),
-            ], 500);
+        jsonResponse([
+            'success' => true,
+            'job_id'  => $jobId,
+            'message' => 'Sincronização iniciada em background.',
+        ]);
+    }
+
+    // ==========================================
+    // GET /integrations/bling/sync-status?job_id=xxx
+    // Polling — retorna status do job em background
+    // ==========================================
+    public function syncStatus(): void {
+        $jobId = sanitize($_GET['job_id'] ?? '');
+
+        if (empty($jobId) || !preg_match('/^[a-f0-9]{16}$/', $jobId)) {
+            jsonResponse(['status' => 'error', 'error' => 'job_id inválido'], 400);
         }
+
+        $jobFile = sys_get_temp_dir() . '/sync_job_' . $jobId . '.json';
+
+        if (!file_exists($jobFile)) {
+            jsonResponse(['status' => 'not_found'], 404);
+        }
+
+        $data = json_decode(file_get_contents($jobFile), true) ?? [];
+
+        // Limpar arquivo se concluído há mais de 5 minutos
+        if (in_array($data['status'] ?? '', ['done', 'error'])) {
+            if ((time() - (int)($data['ts'] ?? 0)) > 300) {
+                @unlink($jobFile);
+            }
+        }
+
+        jsonResponse($data);
+    }
+
+    // ─── Helper: detectar binário PHP correto ──────────────────
+    private function getPhpBin(): string {
+        foreach (['/usr/bin/php8.2', '/usr/bin/php8.1', '/usr/bin/php8.0', '/usr/bin/php'] as $bin) {
+            if (file_exists($bin)) return $bin;
+        }
+        return 'php';
     }
 
     // ==========================================

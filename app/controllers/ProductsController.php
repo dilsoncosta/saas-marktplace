@@ -16,16 +16,23 @@ class ProductsController {
 
     // GET /products/ranking
     public function ranking(): void {
-        $period  = sanitize($_GET['period'] ?? '30');
-        $orderBy = sanitize($_GET['order']  ?? 'revenue');
-        $page    = max(1, (int)($_GET['page'] ?? 1));
-        $perPage = 50;
+        $period    = sanitize($_GET['period']    ?? '30');
+        $orderBy   = sanitize($_GET['order']     ?? 'revenue');
+        $page      = max(1, (int)($_GET['page']  ?? 1));
+        $perPage   = 50;
+        $startDate = sanitize($_GET['startDate'] ?? '');
+        $endDate   = sanitize($_GET['endDate']   ?? '');
 
-        if (!in_array($period, ['7', '30', '90', '180'])) $period = '30';
+        // Datas customizadas têm prioridade sobre period
+        if (!empty($startDate) && !empty($endDate) && strtotime($startDate) && strtotime($endDate)) {
+            $period = 'custom';
+        } else {
+            if (!in_array($period, ['7', '30', '90', '180'])) $period = '30';
+            $endDate   = date('Y-m-d');
+            $startDate = date('Y-m-d', strtotime("-{$period} days"));
+        }
+
         if (!in_array($orderBy, ['revenue', 'quantity', 'margin'])) $orderBy = 'revenue';
-
-        $endDate   = date('Y-m-d');
-        $startDate = date('Y-m-d', strtotime("-{$period} days"));
 
         $allProducts = $this->productModel->getRanking($startDate, $endDate, $orderBy);
         $total       = count($allProducts);
@@ -41,14 +48,20 @@ class ProductsController {
 
     // GET /products/abc
     public function abcCurve(): void {
-        $period  = sanitize($_GET['period'] ?? '90');
-        $page    = max(1, (int)($_GET['page'] ?? 1));
-        $perPage = 50;
+        $period    = sanitize($_GET['period']    ?? '90');
+        $page      = max(1, (int)($_GET['page']  ?? 1));
+        $perPage   = 50;
+        $startDate = sanitize($_GET['startDate'] ?? '');
+        $endDate   = sanitize($_GET['endDate']   ?? '');
 
-        if (!in_array($period, ['30', '60', '90', '180'])) $period = '90';
-
-        $endDate   = date('Y-m-d');
-        $startDate = date('Y-m-d', strtotime("-{$period} days"));
+        // Datas customizadas têm prioridade
+        if (!empty($startDate) && !empty($endDate) && strtotime($startDate) && strtotime($endDate)) {
+            $period = 'custom';
+        } else {
+            if (!in_array($period, ['30', '60', '90', '180'])) $period = '90';
+            $endDate   = date('Y-m-d');
+            $startDate = date('Y-m-d', strtotime("-{$period} days"));
+        }
 
         $allProducts = $this->productModel->getAbcCurve($startDate, $endDate);
         $company     = AuthMiddleware::getCompany();
@@ -74,11 +87,22 @@ class ProductsController {
 
     // GET /products/slow-moving
     public function slowMoving(): void {
-        $days    = (int)sanitize($_GET['days'] ?? '30');
-        $page    = max(1, (int)($_GET['page'] ?? 1));
-        $perPage = 50;
+        $days      = (int)sanitize($_GET['days']      ?? '30');
+        $page      = max(1, (int)($_GET['page']       ?? 1));
+        $perPage   = 50;
+        $startDate = sanitize($_GET['startDate'] ?? '');
+        $endDate   = sanitize($_GET['endDate']   ?? '');
 
         if (!in_array($days, [7, 30, 90, 180])) $days = 30;
+
+        // Datas customizadas: calcular dias entre as datas
+        if (!empty($startDate) && !empty($endDate) && strtotime($startDate) && strtotime($endDate)) {
+            $diffDays = (int)ceil((strtotime($endDate) - strtotime($startDate)) / 86400);
+            if ($diffDays > 0) $days = $diffDays;
+        } else {
+            $startDate = date('Y-m-d', strtotime("-{$days} days"));
+            $endDate   = date('Y-m-d');
+        }
 
         $allProducts = $this->productModel->getSlowMoving($days);
         $company     = AuthMiddleware::getCompany();
@@ -89,7 +113,7 @@ class ProductsController {
         $totalPages = max(1, (int)ceil($total / $perPage));
         $products   = array_slice($allProducts, ($page - 1) * $perPage, $perPage);
 
-        render('products/slow-moving', compact('products', 'days', 'totalValue', 'company', 'page', 'totalPages', 'total', 'perPage'));
+        render('products/slow-moving', compact('products', 'days', 'totalValue', 'company', 'page', 'totalPages', 'total', 'perPage', 'startDate', 'endDate'));
     }
 
     // GET /products/list

@@ -407,7 +407,7 @@
           </button>
         </div>
         <p style="font-size:11px;color:var(--gray-400);margin:0;">
-          <i class="fas fa-info-circle"></i> A sync de pedidos pode demorar conforme o volume. Os dados ficam disponíveis imediatamente nos relatórios de Ranking, Curva ABC e Lucratividade.
+          <i class="fas fa-info-circle"></i> A sincronização ocorre em <strong>segundo plano</strong> — você pode continuar usando o sistema normalmente. Os dados ficam disponíveis nos relatórios após a conclusão.
         </p>
         <input type="hidden" id="sync-csrf" value="<?= $csrf ?>">
 
@@ -578,8 +578,12 @@ function copyCallback() {
 }
 
 // ============================================================
-// SINCRONIZAÇÃO BLING — AJAX com feedback sem travar a página
+// SINCRONIZAÇÃO BLING — BACKGROUND JOB com polling
+// O botão dispara o sync em background e faz polling do status
 // ============================================================
+let syncPollInterval = null;
+let syncStartTime    = 0;
+
 async function doSync(type) {
   const csrf      = document.getElementById('sync-csrf')?.value || '';
   const statusBox = document.getElementById('sync-status');
@@ -590,64 +594,93 @@ async function doSync(type) {
   const btnOrd    = document.getElementById('btn-sync-orders');
 
   // Estado: processando
-  if (btnProd) { btnProd.disabled = true; }
-  if (btnOrd)  { btnOrd.disabled  = true; }
+  if (btnProd) btnProd.disabled = true;
+  if (btnOrd)  btnOrd.disabled  = true;
   if (resultBox) resultBox.style.display = 'none';
-  if (statusBox) { statusBox.style.display = 'block'; }
+  if (statusBox) statusBox.style.display = 'block';
   if (spinner)  spinner.className = 'fas fa-circle-notch fa-spin';
-  if (msg) {
-    msg.textContent = type === 'products'
-      ? 'Sincronizando produtos do Bling... aguarde.'
-      : 'Sincronizando pedidos do Bling... (pode levar alguns minutos)';
-  }
+
+  const typeLabel = type === 'products' ? 'produtos' : 'pedidos';
+  if (msg) msg.textContent = `Iniciando sincronização de ${typeLabel}...`;
+
+  syncStartTime = Date.now();
 
   try {
     const formData = new FormData();
     formData.append('csrf_token', csrf);
     formData.append('type', type);
 
+    // Disparar job em background
     const resp = await fetch('/integrations/bling/sync', {
       method: 'POST',
       body: formData,
     });
-
     const data = await resp.json();
 
-    if (statusBox) statusBox.style.display = 'none';
+    if (!data.success || !data.job_id) {
+      showSyncError(data.error || 'Falha ao iniciar sincronização.', statusBox, resultBox, btnProd, btnOrd);
+      return;
+    }
 
-    if (data.success) {
-      const r = data.results?.[type] ?? {};
-      if (resultBox) {
-        resultBox.style.cssText = 'display:block;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:12px 16px;margin-bottom:16px;font-size:13px;color:#15803d;';
-        resultBox.innerHTML = `<i class="fas fa-check-circle"></i> <strong>Concluído!</strong> ${data.message || 'Sincronização realizada com sucesso.'}`
-          + (r.processed ? `<div style="margin-top:6px;font-size:12px;opacity:.85;">Processados: ${r.processed} &nbsp;·&nbsp; Criados: ${r.created} &nbsp;·&nbsp; Atualizados: ${r.updated} &nbsp;·&nbsp; Ignorados: ${r.skipped}</div>` : '');
-        setTimeout(() => { if (resultBox) resultBox.style.display = 'none'; }, 8000);
+    const jobId = data.job_id;
+    if (msg) msg.textContent = `Sincronizando ${typeLabel}... aguarde, isso pode levar alguns minutos.`;
+
+    // Polling a cada 3s
+    if (syncPollInterval) clearInterval(syncPollInterval);
+    syncPollInterval = setInterval(async () => {
+      try {
+        const elapsed = Math.round((Date.now() - syncStartTime) / 1000);
+        if (msg) msg.textContent = `Sincronizando ${typeLabel}... ${elapsed}s`;
+
+        const pollResp = await fetch(`/api/sync-status?job_id=${jobId}`);
+        const pollData = await pollResp.json();
+
+        if (pollData.status === 'done') {
+          clearInterval(syncPollInterval);
+          syncPollInterval = null;
+          if (statusBox) statusBox.style.display = 'none';
+          if (btnProd) btnProd.disabled = false;
+          if (btnOrd)  btnOrd.disabled  = false;
+
+          const results  = pollData.results ?? {};
+          const r        = results[type] ?? {};
+          if (resultBox) {
+            resultBox.style.cssText = 'display:block;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:12px 16px;margin-bottom:16px;font-size:13px;color:#15803d;';
+            resultBox.innerHTML = `<i class="fas fa-check-circle"></i> <strong>Concluído em ${elapsed}s!</strong> ${pollData.message || 'Sincronização realizada com sucesso.'}`
+              + (r.processed ? `<div style="margin-top:6px;font-size:12px;opacity:.85;">Processados: ${r.processed} &nbsp;·&nbsp; Criados: ${r.created} &nbsp;·&nbsp; Atualizados: ${r.updated} &nbsp;·&nbsp; Ignorados: ${r.skipped || 0}</div>` : '');
+            setTimeout(() => { if (resultBox) resultBox.style.display = 'none'; }, 10000);
+          }
+
+        } else if (pollData.status === 'error') {
+          clearInterval(syncPollInterval);
+          syncPollInterval = null;
+          showSyncError(pollData.error || 'Erro na sincronização.', statusBox, resultBox, btnProd, btnOrd);
+
+        } else if (elapsed > 600) {
+          // timeout de 10 minutos
+          clearInterval(syncPollInterval);
+          syncPollInterval = null;
+          showSyncError('Timeout: a sincronização está demorando mais que o esperado. Verifique os logs.', statusBox, resultBox, btnProd, btnOrd);
+        }
+
+      } catch (pollErr) {
+        // Ignorar erros de rede temporários no polling
       }
-      // Atualizar contadores na tela sem recarregar
-      if (type === 'products') {
-        const el = document.querySelector('[data-sync="products_total"]');
-        if (el && r.processed) el.textContent = parseInt(el.textContent || '0') + r.processed;
-      }
-      if (type === 'orders') {
-        const el = document.querySelector('[data-sync="orders_total"]');
-        if (el && r.processed) el.textContent = parseInt(el.textContent || '0') + r.processed;
-      }
-    } else {
-      if (resultBox) {
-        resultBox.style.cssText = 'display:block;background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:12px 16px;margin-bottom:16px;font-size:13px;color:#dc2626;';
-        resultBox.innerHTML = `<i class="fas fa-exclamation-triangle"></i> <strong>Erro:</strong> ${data.error || 'Falha na sincronização.'}`;
-      }
-    }
+    }, 3000);
+
   } catch (err) {
-    if (statusBox) statusBox.style.display = 'none';
-    if (resultBox) {
-      resultBox.style.cssText = 'display:block;background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:12px 16px;margin-bottom:16px;font-size:13px;color:#dc2626;';
-      resultBox.innerHTML = `<i class="fas fa-exclamation-triangle"></i> Erro de conexão. Tente novamente.`;
-    }
-  } finally {
-    if (btnProd) btnProd.disabled = false;
-    if (btnOrd)  btnOrd.disabled  = false;
+    showSyncError('Erro de conexão. Tente novamente.', statusBox, resultBox, btnProd, btnOrd);
   }
+}
+
+function showSyncError(errorMsg, statusBox, resultBox, btnProd, btnOrd) {
+  if (statusBox) statusBox.style.display = 'none';
+  if (resultBox) {
+    resultBox.style.cssText = 'display:block;background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:12px 16px;margin-bottom:16px;font-size:13px;color:#dc2626;';
+    resultBox.innerHTML = `<i class="fas fa-exclamation-triangle"></i> <strong>Erro:</strong> ${errorMsg}`;
+  }
+  if (btnProd) btnProd.disabled = false;
+  if (btnOrd)  btnOrd.disabled  = false;
 }
 
 // ==========================================

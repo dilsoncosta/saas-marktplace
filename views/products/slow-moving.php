@@ -4,12 +4,25 @@ $pageSubtitle = 'Produtos com estoque e sem vendas no período — capital imobi
 ?>
 
 <!-- FILTROS -->
-<div class="filters-bar">
+<div class="filters-bar" style="flex-wrap:wrap;gap:6px">
   <span style="font-size:0.8rem;font-weight:600;color:var(--gray-500)">Sem venda há:</span>
   <a href="?days=7"   class="filter-btn <?= $days === 7   ? 'active':'' ?>">7 dias</a>
   <a href="?days=30"  class="filter-btn <?= $days === 30  ? 'active':'' ?>">30 dias</a>
   <a href="?days=90"  class="filter-btn <?= $days === 90  ? 'active':'' ?>">90 dias</a>
   <a href="?days=180" class="filter-btn <?= $days === 180 ? 'active':'' ?>">180 dias</a>
+
+  <!-- Filtro de data personalizada -->
+  <form method="GET" action="/products/slow" style="display:inline-flex;align-items:center;gap:6px;margin-left:4px">
+    <span style="font-size:0.78rem;color:var(--gray-500)">De:</span>
+    <input type="date" name="startDate" value="<?= htmlspecialchars($startDate ?? '') ?>"
+      style="font-size:0.78rem;padding:3px 7px;border:1px solid var(--gray-300);border-radius:6px;color:var(--gray-700);background:#fff;height:28px">
+    <span style="font-size:0.78rem;color:var(--gray-500)">até:</span>
+    <input type="date" name="endDate" value="<?= htmlspecialchars($endDate ?? '') ?>"
+      style="font-size:0.78rem;padding:3px 7px;border:1px solid var(--gray-300);border-radius:6px;color:var(--gray-700);background:#fff;height:28px">
+    <button type="submit" class="filter-btn" style="height:28px;padding:0 10px">
+      <i class="fas fa-filter"></i> Filtrar
+    </button>
+  </form>
 </div>
 
 <!-- SUMMARY -->

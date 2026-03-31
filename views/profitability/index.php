@@ -4,19 +4,40 @@ $pageSubtitle = 'Análise de margem e lucro por produto no período selecionado'
 ?>
 
 <!-- FILTROS DE PERÍODO -->
-<div class="filters-bar">
+<div class="filters-bar" style="flex-wrap:wrap;gap:6px">
   <span style="font-size:0.8rem;font-weight:600;color:var(--gray-500)">Período:</span>
   <a href="?period=7&margin=<?= urlencode($sortMargin) ?>&search=<?= urlencode($search) ?>"   class="filter-btn <?= $period === '7'   ? 'active':'' ?>">7 dias</a>
   <a href="?period=30&margin=<?= urlencode($sortMargin) ?>&search=<?= urlencode($search) ?>"  class="filter-btn <?= $period === '30'  ? 'active':'' ?>">30 dias</a>
   <a href="?period=90&margin=<?= urlencode($sortMargin) ?>&search=<?= urlencode($search) ?>"  class="filter-btn <?= $period === '90'  ? 'active':'' ?>">90 dias</a>
   <a href="?period=180&margin=<?= urlencode($sortMargin) ?>&search=<?= urlencode($search) ?>" class="filter-btn <?= $period === '180' ? 'active':'' ?>">180 dias</a>
 
+  <!-- Filtro de data personalizada -->
+  <form method="GET" action="/profitability" style="display:inline-flex;align-items:center;gap:6px;margin-left:4px">
+    <input type="hidden" name="margin" value="<?= htmlspecialchars($sortMargin) ?>">
+    <input type="hidden" name="search" value="<?= htmlspecialchars($search) ?>">
+    <span style="font-size:0.78rem;color:var(--gray-500)">De:</span>
+    <input type="date" name="startDate" value="<?= htmlspecialchars($startDate) ?>"
+      style="font-size:0.78rem;padding:3px 7px;border:1px solid var(--gray-300);border-radius:6px;color:var(--gray-700);background:#fff;height:28px">
+    <span style="font-size:0.78rem;color:var(--gray-500)">até:</span>
+    <input type="date" name="endDate" value="<?= htmlspecialchars($endDate) ?>"
+      style="font-size:0.78rem;padding:3px 7px;border:1px solid var(--gray-300);border-radius:6px;color:var(--gray-700);background:#fff;height:28px">
+    <button type="submit" class="filter-btn <?= $period === 'custom' ? 'active':'' ?>" style="height:28px;padding:0 10px">
+      <i class="fas fa-filter"></i> Filtrar
+    </button>
+  </form>
+
   <span style="width:1px;height:20px;background:var(--gray-200);margin:0 4px"></span>
   <span style="font-size:0.8rem;font-weight:600;color:var(--gray-500)">Margem:</span>
-  <a href="?period=<?= $period ?>&margin=&search=<?= urlencode($search) ?>"    class="filter-btn <?= $sortMargin === '' ? 'active':'' ?>">Padrão</a>
-  <a href="?period=<?= $period ?>&margin=desc&search=<?= urlencode($search) ?>" class="filter-btn <?= $sortMargin === 'desc' ? 'active':'' ?>"><i class="fas fa-sort-amount-down"></i> Maior → Menor</a>
-  <a href="?period=<?= $period ?>&margin=asc&search=<?= urlencode($search) ?>"  class="filter-btn <?= $sortMargin === 'asc' ? 'active':'' ?>"><i class="fas fa-sort-amount-up-alt"></i> Menor → Maior</a>
+  <?php $dateQs = $period === 'custom' ? "&startDate={$startDate}&endDate={$endDate}" : ""; ?>
+  <a href="?period=<?= $period ?>&margin=&search=<?= urlencode($search) ?><?= $dateQs ?>"    class="filter-btn <?= $sortMargin === '' ? 'active':'' ?>">Padrão</a>
+  <a href="?period=<?= $period ?>&margin=desc&search=<?= urlencode($search) ?><?= $dateQs ?>" class="filter-btn <?= $sortMargin === 'desc' ? 'active':'' ?>"><i class="fas fa-sort-amount-down"></i> Maior → Menor</a>
+  <a href="?period=<?= $period ?>&margin=asc&search=<?= urlencode($search) ?><?= $dateQs ?>"  class="filter-btn <?= $sortMargin === 'asc' ? 'active':'' ?>"><i class="fas fa-sort-amount-up-alt"></i> Menor → Maior</a>
 </div>
+<?php if ($period === 'custom'): ?>
+<div style="font-size:0.78rem;color:var(--gray-500);margin-bottom:8px;padding:0 2px">
+  <i class="fas fa-calendar-alt"></i> Período personalizado: <strong><?= date('d/m/Y', strtotime($startDate)) ?></strong> até <strong><?= date('d/m/Y', strtotime($endDate)) ?></strong>
+</div>
+<?php endif; ?>
 
 <!-- MÉTRICAS RESUMO -->
 <div class="metrics-grid mb-16">
