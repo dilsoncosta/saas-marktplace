@@ -128,7 +128,7 @@ class ProductModel extends BaseModel {
                 p.name,
                 p.stock_quantity,
                 p.cost_price,
-                p.stock_quantity * p.cost_price as stock_value,
+                ABS(p.stock_quantity) * p.cost_price as stock_value,
                 MAX(o.order_date) as last_sale_date,
                 CASE 
                     WHEN MAX(o.order_date) IS NULL THEN 'Nunca vendido'
@@ -138,10 +138,9 @@ class ProductModel extends BaseModel {
             FROM products p
             LEFT JOIN order_items oi ON oi.product_id = p.id AND oi.tenant_id = p.tenant_id
             LEFT JOIN orders o ON o.id = oi.order_id 
-                AND o.status != 'cancelled'
+                AND o.status NOT IN ('cancelled','returned')
             WHERE p.tenant_id = :tenant_id
               AND p.status = 'active'
-              AND p.stock_quantity > 0
             GROUP BY p.id
             HAVING MAX(o.order_date) IS NULL OR MAX(o.order_date) < :limit_date
             ORDER BY days_since_sale DESC
@@ -241,7 +240,7 @@ class ProductModel extends BaseModel {
                     oi.product_id,
                     SUM(oi.quantity) as qty_30d
                 FROM order_items oi
-                JOIN orders o ON o.id = oi.order_id AND o.status != 'cancelled'
+                JOIN orders o ON o.id = oi.order_id AND o.status NOT IN ('cancelled','returned')
                 WHERE oi.tenant_id = :tenant_id
                   AND date(o.order_date) >= date('now', '-30 days')
                 GROUP BY oi.product_id
@@ -251,7 +250,7 @@ class ProductModel extends BaseModel {
                     oi.product_id,
                     SUM(oi.quantity) as qty_60d
                 FROM order_items oi
-                JOIN orders o ON o.id = oi.order_id AND o.status != 'cancelled'
+                JOIN orders o ON o.id = oi.order_id AND o.status NOT IN ('cancelled','returned')
                 WHERE oi.tenant_id = :tenant_id2
                   AND date(o.order_date) >= date('now', '-60 days')
                 GROUP BY oi.product_id
@@ -261,7 +260,7 @@ class ProductModel extends BaseModel {
                     oi.product_id,
                     SUM(oi.quantity) as qty_90d
                 FROM order_items oi
-                JOIN orders o ON o.id = oi.order_id AND o.status != 'cancelled'
+                JOIN orders o ON o.id = oi.order_id AND o.status NOT IN ('cancelled','returned')
                 WHERE oi.tenant_id = :tenant_id3
                   AND date(o.order_date) >= date('now', '-90 days')
                 GROUP BY oi.product_id
@@ -280,8 +279,10 @@ class ProductModel extends BaseModel {
                 ROUND(COALESCE(s60.qty_60d, 0) / 60.0, 2) as daily_avg_60d,
                 ROUND(COALESCE(s90.qty_90d, 0) / 90.0, 2) as daily_avg_90d,
                 CASE 
-                    WHEN COALESCE(s30.qty_30d, 0) > 0 
+                    WHEN COALESCE(s30.qty_30d, 0) > 0 AND p.stock_quantity > 0
                     THEN ROUND(p.stock_quantity / (COALESCE(s30.qty_30d, 0) / 30.0), 0)
+                    WHEN COALESCE(s30.qty_30d, 0) > 0 AND p.stock_quantity <= 0
+                    THEN 0
                     ELSE 9999 
                 END as days_remaining
             FROM products p
@@ -290,7 +291,7 @@ class ProductModel extends BaseModel {
             LEFT JOIN sales_90 s90 ON s90.product_id = p.id
             WHERE p.tenant_id = :tenant_id4
               AND p.status = 'active'
-              AND p.stock_quantity > 0
+              AND (p.stock_quantity > 0 OR COALESCE(s30.qty_30d, 0) > 0)
             ORDER BY days_remaining ASC
         ";
         return $this->query($sql, [

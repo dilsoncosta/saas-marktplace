@@ -441,8 +441,23 @@ class BlingSync {
         $total    = (float)($bo['total']            ?? 0);
         $frete    = (float)($bo['totalFrete']       ?? 0);
         $desconto = (float)($bo['totalDescontos']   ?? 0);
-        $situacao = (int)($bo['situacao']['id']      ?? 4);
-        $status   = self::SITUACAO_MAP[$situacao]   ?? 'completed';
+
+        // Bling v3: situacao.valor indica o tipo genérico (0=Em Aberto, 1=Atendido, 2=Cancelado)
+        // situacao.id é customizável por empresa — usar valor como mapeamento primário
+        $situacaoId    = (int)($bo['situacao']['id']    ?? 4);
+        $situacaoValor = (int)($bo['situacao']['valor'] ?? -1);
+
+        if ($situacaoValor === 1) {
+            $status = 'completed';   // Atendido
+        } elseif ($situacaoValor === 2) {
+            $status = 'cancelled';   // Cancelado
+        } elseif ($situacaoValor === 0) {
+            // Em Aberto: mapear pelo ID para identificar etapa específica
+            $status = self::SITUACAO_MAP[$situacaoId] ?? 'pending';
+        } else {
+            // Fallback pelo ID
+            $status = self::SITUACAO_MAP[$situacaoId] ?? 'processing';
+        }
 
         // Identificar marketplace pelo canal de venda
         $marketplace = 'manual';
